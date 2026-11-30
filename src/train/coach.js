@@ -371,9 +371,6 @@ export function buildCoachShadow(openings) {
       for (let k = 0; k < 6; k++) quad(COACH.windowCentres[k] + 0.8, COACH.windowCentres[k] + 1.3, 2.02, 3.02);
       for (const zk of COACH.windowCentres) {
         b.add(polygon([[zk - 0.8, 2.02], [zk + 0.8, 2.02], [zk + 0.8, 3.02], [zk - 0.8, 3.02]], [windowOutline(zk, 0, 4)], at, [s, 0, 0]));
-        b.add(slab(s * 1.352, s * 1.384, 2.73, 2.768, zk - 0.752, zk + 0.752));
-        b.add(slab(s * 1.354, s * 1.382, 2.76, HEAD, zk - 0.02, zk + 0.02));
-        b.add(slab(s * 1.354, s * 1.382, SILL - 0.008, 2.735, zk - 0.018, zk + 0.018));
       }
     } else {
       quad(-9.8, 9.8, 1.2, 3.36);

@@ -13,7 +13,9 @@ export const VEHICLE_SPECS = {
   tail: { length: 22.5, pivotFront: 3.1, pivotRear: 17.5 },
   coach: { length: 20.0, pivotFront: 3.4, pivotRear: 16.6 },
 };
-export const CONSIST = ['loco', 'coach', 'coach', 'coach', 'coach', 'coach', 'tail'];
+// The 8-car Vande Bharat: two identical driving cars, one at each end (the unit runs either way), and six
+// chair cars between them.
+export const CONSIST = ['loco', 'coach', 'coach', 'coach', 'coach', 'coach', 'coach', 'tail'];
 /** Which vehicle carries the fully furnished saloon and the window-seat camera. */
 export const CAMERA_COACH = 3;
 
@@ -52,7 +54,15 @@ export const COACH = {
   tableHalfDepth: 0.3,
   seatOffsetZ: 0.76,        // seats sit this far either side of each window centre
   seatCentreX: 0.86,        // armchairs either side of the aisle
+  // The Vande Bharat chair car (CC): reclining seats 2 + 3 across, every row facing the way the train runs.
+  seatPitch: 0.98,
+  seatRows: 15,
+  seatWidth: 0.43,
+  threeBlock: [-1.29, -0.0],   // x span of the three-seat block (the -x side)
+  twoBlock: [0.43, 1.29],      // x span of the two-seat block (the +x, sun side)
 };
+/** z of every seat row's cushion centre, front to back. */
+export const SEAT_ROWS = Array.from({ length: COACH.seatRows }, (_, i) => (i - (COACH.seatRows - 1) / 2) * COACH.seatPitch);
 
 export const TRAIN_LENGTH = CONSIST.reduce((sum, type) => sum + VEHICLE_SPECS[type].length + GAP, -GAP);
 

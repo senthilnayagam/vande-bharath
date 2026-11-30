@@ -6,7 +6,7 @@ import { createTrainTextures, COACH_NAMES } from './textures.js';
 import { createMaterials } from './materials.js';
 import { buildDrivingCar, buildVBCoachBody, buildPantograph } from './vb.js';
 import { buildCoach, buildCoachShadow } from './coach.js';
-import { buildSaloon } from './saloon.js';
+import { buildChairCar } from './chaircar.js';
 import { createWindowSpill } from './spill.js';
 import { createContactShadow } from './ground.js';
 import { occludeBody, occludeWheels, occludeBogie } from './occlusion.js';
@@ -68,16 +68,20 @@ export async function create(ctx) {
   glassMaterial.name = 'vb-windscreen';
   const headState = { lamps: 1 }, screenState = { lamps: 1 };
   const tailState = { lamps: 0.6 };    // the tail lamps burn day and night
+  const darkState = { lamps: 0 };      // the lamps of the other end, unlit
   for (const [index, turned] of [[0, false], [tailIndex, true]]) {
     const meshes = [
       addMesh(index, dtc.body, materials.paint, { name: 'dtc-body' }),
       addMesh(index, dtc.cab, materials.paint, { name: 'dtc-cab', cast: false }),
       addMesh(index, dtc.windscreen, glassMaterial, { name: 'dtc-windscreen', cast: false, receive: false, order: 2 }),
       addMesh(index, dtc.screens, materials.lens, { name: 'dtc-screens', cast: false, receive: false }),
-      addMesh(index, turned ? dtc.tailLamps : dtc.headLamps, materials.lens, { name: turned ? 'dtc-tail-lamps' : 'dtc-head-lamps', cast: false, receive: false }),
+      // both cars carry headlamps and tail lamps: whichever leads shows white, the other red
+      addMesh(index, dtc.headLamps, materials.lens, { name: 'dtc-head-lamps', cast: false, receive: false }),
+      addMesh(index, dtc.tailLamps, materials.lens, { name: 'dtc-tail-lamps', cast: false, receive: false }),
     ];
     meshes[3].userData = screenState;
-    meshes[4].userData = turned ? tailState : headState;
+    meshes[4].userData = turned ? darkState : headState;
+    meshes[5].userData = turned ? tailState : darkState;
     if (turned) for (const m of meshes) m.rotation.y = Math.PI;
   }
   const pantograph = buildPantograph();
@@ -96,7 +100,7 @@ export async function create(ctx) {
   let windowShadow = null, seatedShadow = null;
   for (const index of coaches) {
     addMesh(index, coach.body, materials.paint, { name: 'coach-body', cast: false });
-    if (index === 2 || index === 4) addMesh(index, pantograph, materials.paint, { name: 'pantograph' });
+    if (index === 2 || index === 5) addMesh(index, pantograph, materials.paint, { name: 'pantograph' });
     const shadow = addMesh(index, index === CAMERA_COACH ? openShadow : solidShadow, materials.shadowOnly, { name: 'coach-shadow', receive: false, order: 5 });
     if (index === CAMERA_COACH) {
       windowShadow = shadow;
@@ -119,7 +123,7 @@ export async function create(ctx) {
     }
   }
 
-  const saloonMeshes = buildSaloon(ctx, textures, materials);
+  const saloonMeshes = buildChairCar(ctx, textures, materials);
   let furnitureShadow = null;
   for (const item of saloonMeshes) {
     const mesh = addMesh(CAMERA_COACH, item.geometry, item.material, { name: item.name, cast: item.cast, receive: item.receive ?? true, order: item.order ?? -4 });
