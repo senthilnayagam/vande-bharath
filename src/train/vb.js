@@ -7,6 +7,7 @@
 import { Part, slab, box, cyl, rodBetween, surface, polygon, strip, roundedRect, Bucket, sphere, torus } from './geo.js';
 import { PAINT, look, paintBucket, lampBucket } from './livery.js';
 import { COACH, VEHICLE_SPECS } from './consist.js';
+import { OHE } from '../world/config.js';
 import { windowOutline } from './coach.js';
 
 const HALF = 1.4;
@@ -427,24 +428,36 @@ export function buildVBCoachBody(textures) {
   return B.build();
 }
 
-/** A folded pantograph for the roof of a motor car (the line here has no wires, so it rides down). */
+/** A raised single-arm pantograph for the roof of a motor car, its pan head pressed up to the contact wire. */
 export function buildPantograph() {
   const B = paintBucket();
   const y = 3.93;
+  const top = OHE.contact - 0.006;               // the carbon strips touch the underside of the wire
   for (const [x, z] of [[0.55, -0.9], [-0.55, -0.9], [0.55, 0.9], [-0.55, 0.9]]) {
     B.add(cyl(0.07, 0.22, 12, 'y').at(x, y + 0.11, z), PAINT.vbInsulator);
     for (let k = 0; k < 3; k++) B.add(torus(0.085, 0.018, 5, 16).rx(Math.PI / 2).at(x, y + 0.05 + k * 0.06, z), PAINT.vbInsulator);
   }
+  // base frame
   B.add(slab(-0.65, 0.65, y + 0.22, y + 0.28, -1.0, 1.0, 0.02), PAINT.vbSteel);
+  B.add(cyl(0.09, 0.4, 12, 'y').at(0, y + 0.4, -0.75).rz(0), PAINT.vbSkirt);          // the raising cylinder
+  // the arms: lower arm forward and up to the knee, upper arm back to the head
+  const hinge = [0, y + 0.32, -0.78], knee = [0, top - 0.6, 0.78], head = [0, top - 0.12, -0.12];
   for (const s of [1, -1]) {
-    // lower arm back, upper arm folded forward over it, both lying almost flat
-    B.add(rodBetween([s * 0.35, y + 0.3, -0.75], [s * 0.3, y + 0.42, 0.95], 0.03, 6), PAINT.vbSteel);
-    B.add(rodBetween([s * 0.3, y + 0.42, 0.95], [s * 0.12, y + 0.48, -0.9], 0.022, 6), PAINT.vbSteel);
+    B.add(rodBetween([s * 0.3, hinge[1], hinge[2]], [s * 0.06, knee[1], knee[2]], 0.035, 8), PAINT.vbSteel);
+    B.add(rodBetween([s * 0.06, knee[1], knee[2]], [s * 0.28, head[1], head[2]], 0.025, 8), PAINT.vbSteel);
   }
-  B.add(rodBetween([0, y + 0.3, -0.75], [0, y + 0.3, 0.6], 0.04, 8), PAINT.vbSteel);
-  // the pan head: a cross bar with horned ends
-  B.add(slab(-0.85, 0.85, y + 0.5, y + 0.54, -0.98, -0.86, 0.01), PAINT.vbSteel);
-  for (const s of [1, -1]) B.add(rodBetween([s * 0.85, y + 0.52, -0.92], [s * 1.0, y + 0.44, -0.92], 0.015, 5), PAINT.vbSteel);
+  B.add(rodBetween([0, hinge[1] + 0.05, hinge[2] - 0.12], [0, knee[1] - 0.06, knee[2] - 0.1], 0.016, 6), PAINT.vbSteel);   // push rod
+  B.add(cyl(0.045, 0.2, 10, 'x').at(...knee), PAINT.vbSteel);
+  B.add(rodBetween([-0.3, head[1], head[2]], [0.3, head[1], head[2]], 0.025, 6), PAINT.vbSteel);
+  // the pan head: two carbon collector strips on springs, with horns turned down at the ends
+  for (const dz of [-0.16, 0.16]) {
+    B.add(slab(-0.62, 0.62, top - 0.045, top, head[2] + dz - 0.03, head[2] + dz + 0.03, 0.008), PAINT.vbSkirt);
+    for (const sx of [1, -1]) {
+      B.add(rodBetween([sx * 0.62, top - 0.02, head[2] + dz], [sx * 0.86, top - 0.12, head[2] + dz], 0.016, 5), PAINT.vbSteel);
+      B.add(rodBetween([sx * 0.86, top - 0.12, head[2] + dz], [sx * 0.95, top - 0.3, head[2] + dz], 0.014, 5), PAINT.vbSteel);
+      B.add(rodBetween([sx * 0.3, head[1], head[2]], [sx * 0.42, top - 0.045, head[2] + dz], 0.014, 5), PAINT.vbSteel);
+    }
+  }
   return B.build();
 }
 
