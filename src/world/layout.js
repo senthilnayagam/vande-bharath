@@ -2,6 +2,7 @@
 // Segments are generated strictly in order from LAYOUT_BEGIN_Z, so every thread derives the same world.
 import { Rng, hash32 } from '../core/rng.js';
 import { LAYOUT_BEGIN_Z } from './config.js';
+import { stationAt } from './stations.js';
 
 export const SEG = {
   FIELDS: 'fields', LAKE: 'lake', PINE: 'pine', TUNNEL: 'tunnel',
@@ -30,6 +31,7 @@ export function createLayout(seed) {
   let bag = [];
   let lastType = null;
   const townNames = new Set();
+  let townCount = 0;              // towns are the stations of the Chennai – Bengaluru line, in order
 
   function makeName(r) {
     for (let i = 0; i < 20; i++) {
@@ -81,7 +83,8 @@ export function createLayout(seed) {
     } else if (type === 'river') {
       seg.river = { z: zc + r.range(-50, 50), width: r.range(13, 19), phase: r.range(0, 6.283), amp: r.range(35, 70), skew: r.range(-0.25, 0.25) };
     } else if (type === 'town') {
-      seg.town = { z: zc, name: makeName(r) };
+      seg.town = { z: zc, name: stationAt(townCount++).en };
+      void makeName;
     }
     segments.push(seg);
     nextZ = z1;
