@@ -6,30 +6,32 @@
 import * as THREE from 'three/webgpu';
 
 export const GAP = 0.5;
+// The Vande Bharat Express: a driving car with the long nose at each end ('loco' leads, 'tail' is the
+// same car turned round) and five chair cars between them, all riding on two bogies each.
 export const VEHICLE_SPECS = {
-  loco: { length: 13.6, pivotFront: 2.9, pivotRear: 10.2 },
-  tender: { length: 7.4, pivotFront: 1.6, pivotRear: 5.8 },
+  loco: { length: 22.5, pivotFront: 5.0, pivotRear: 19.4 },
+  tail: { length: 22.5, pivotFront: 3.1, pivotRear: 17.5 },
   coach: { length: 20.0, pivotFront: 3.4, pivotRear: 16.6 },
 };
-export const CONSIST = ['loco', 'tender', 'coach', 'coach', 'coach', 'coach', 'coach'];
+export const CONSIST = ['loco', 'coach', 'coach', 'coach', 'coach', 'coach', 'tail'];
 /** Which vehicle carries the fully furnished saloon and the window-seat camera. */
 export const CAMERA_COACH = 3;
 
-// Points on the engine, in the locomotive's local frame (its length is 13.6 m, so z runs -6.8..6.8).
-// The model must put its chimney, valves, whistle and cylinders exactly here; steam and sound use them.
+// Points on the leading driving car, in its local frame (22.5 m long, so z runs -11.25..11.25).
+// The sound and the lights use them. (The steam anchors are kept for the plume code, which is idle.)
 export const LOCO_ANCHORS = {
-  chimney: [0, 4.12, 4.85],          // top lip of the chimney
-  safetyValves: [0, 3.98, -0.9],
-  whistle: [0.3, 3.95, -2.35],
+  chimney: [0, 4.0, 3.0],            // the traction equipment's voice: under the floor, heard from here
+  safetyValves: [0, 4.0, 0],
+  whistle: [0, 3.95, 6.0],           // the horns sit behind a grille on the cab roof
   cylinderCocks: [[1.12, 0.55, 5.3], [-1.12, 0.55, 5.3]],
-  headlamp: [0, 1.95, 6.85],
-  cabGlow: [0, 2.45, -4.9],          // firebox light inside the cab
+  headlamp: [0, 3.62, 7.25],         // the marker lamp over the windscreen (vb.js places it)
+  cabGlow: [0, 2.6, 7.6],            // the driver's desk
 };
 
-// Driving wheel radius sets the exhaust beat (4 chuffs per revolution on a two-cylinder engine).
-export const DRIVER_RADIUS = 0.97;
-export const BOGIE_WHEEL_RADIUS = 0.48;
-export const TENDER_WHEEL_RADIUS = 0.62;
+// Wheel radii. (The 'driver' radius is kept as a length scale for the traction sound.)
+export const DRIVER_RADIUS = 0.46;
+export const BOGIE_WHEEL_RADIUS = 0.46;
+export const TENDER_WHEEL_RADIUS = 0.46;
 export const COACH_WHEEL_RADIUS = 0.5;
 /** Distance between rail joints: the source of the clickety-clack. */
 export const RAIL_JOINT = 18.3;

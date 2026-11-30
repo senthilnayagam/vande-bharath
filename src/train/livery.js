@@ -13,6 +13,7 @@ export const paintBucket = () => new Bucket(PAINT_LAYOUT);
 export const lampBucket = () => new Bucket(LAMP_LAYOUT);
 
 const s = (color, rough, metal = 0, clear = 0) => ({ color, surf: [rough, metal, 0, clear] });
+const vb = (color, rough, metal = 0, clear = 0) => ({ ...s(color, rough, metal, clear), panel: [0, 0, 0, -0.0002] });
 
 export const PAINT = {
   green: s([0.005, 0.036, 0.0155], 0.37, 0, 0.62),     // Brunswick green
@@ -56,6 +57,20 @@ export const PAINT = {
   coal: s([0.0128, 0.0118, 0.0108], 0.5, 0, -1),        // near black and dull: it mirrors no sky
   shade: s([0.0036, 0.0034, 0.0032], 0.9, 0, -1),       // drawgear deep in shadow
   timber: s([0.075, 0.032, 0.013], 0.42, 0, 0.5),
+
+  // ---- Vande Bharat: white body, a deep navy window band, a royal blue stripe, grey roof and skirts.
+  // A panel half height of -0.0002 flags "coach style" with no lining drawn: no soot, little oil.
+  vbWhite: vb([0.74, 0.75, 0.76], 0.3, 0, 0.45),
+  vbNavy: vb([0.0045, 0.0085, 0.026], 0.2, 0, 0.75),
+  vbBlue: vb([0.012, 0.045, 0.2], 0.3, 0, 0.6),
+  vbRoof: vb([0.2, 0.205, 0.21], 0.5, 0.1, -0.2),
+  vbSkirt: vb([0.03, 0.032, 0.036], 0.66, 0.1, -1),
+  vbBellows: vb([0.016, 0.016, 0.018], 0.85, 0, -1),
+  vbCab: vb([0.05, 0.052, 0.056], 0.8, 0, -1),
+  vbDesk: vb([0.014, 0.015, 0.017], 0.55, 0.1, -1),
+  vbSeat: vb([0.02, 0.03, 0.07], 0.8, 0, -1),
+  vbSteel: vb([0.4, 0.4, 0.4], 0.35, 0.9),
+  vbInsulator: vb([0.16, 0.06, 0.03], 0.3, 0, 0.6),
 };
 
 /** A recipe with extra vertex data. */

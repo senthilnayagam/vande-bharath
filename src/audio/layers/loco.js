@@ -1,164 +1,122 @@
-// The engine's own voice: four exhaust beats per turn of the driving wheels, steam hissing from the
-// cylinder cocks and safety valves, and the rods clanking when the regulator is shut and she coasts.
+// The unit's own voice: the Vande Bharat is an electric multiple unit, so there are no exhaust beats.
+// Under the floors the traction motors whine through their gears, rising with the speed; the inverters
+// sing their stepped carrier tones while pulling away; the equipment blowers hum steadily.
 import { Vector3 } from 'three/webgpu';
 import { LOCO_ANCHORS, DRIVER_RADIUS } from '../../train/consist.js';
 import { relate, attenuate, airCutoff, occlusionCutoff, dopplerFactor, ramp } from '../spatial.js';
-import { LOOKAHEAD, arrival } from './rails.js';
 
-/** Metres of travel between exhaust beats: a quarter turn of a driver. */
+/** Kept for anything that measured the old exhaust beat: a quarter turn of a wheel. */
 export const BEAT = (Math.PI / 2) * DRIVER_RADIUS;
-// Valve events are never quite even: one beat in four leads the bar.
-const ACCENT = [1, 0.7, 0.86, 0.66];
 
-const mod = (a, n) => ((a % n) + n) % n;
+// Gear mesh frequency per metre a second of road speed, and the motors' own magnetic hum.
+const GEAR_HZ = 23.5;
+const HUM_HZ = 3.9;
 
-export function createLoco(graph, { consist, random, record }) {
+export function createLoco(graph, { consist, random }) {
   const { audio, buffers } = graph;
   const bus = graph.buses.loco;
 
   const pan = graph.panner(bus);
   const tone = graph.filter('lowpass', 5000, 0.6, pan);
   const level = graph.gain(0, tone);
-  const chuffIn = graph.gain(1, level);
-  const cocksIn = graph.gain(1, level);
 
-  // Steady leak of steam, brighter and louder the slower she goes.
-  const hissGain = graph.gain(0, level);
-  const hissBody = graph.filter('highpass', 2300, 0.7, hissGain);
-  graph.loop(buffers.hiss, hissBody, 1.7);
-  const cocksTone = graph.filter('bandpass', 3100, 0.7, cocksIn);
+  // ---- traction motors: a gear whine with two overtones, and a low magnetic growl
+  const whine = graph.gain(0, level);
+  const whineTone = graph.filter('bandpass', 900, 0.9, whine);
+  const oscs = [];
+  const tonePart = (type, mult, amp, to) => {
+    const g = graph.gain(amp, to);
+    const o = audio.createOscillator();
+    o.type = type;
+    o.frequency.value = 50;
+    o.connect(g);
+    o.start();
+    oscs.push({ o, mult });
+    return o;
+  };
+  tonePart('sine', 1, 0.6, whineTone);
+  tonePart('triangle', 2.003, 0.22, whineTone);
+  tonePart('sine', 3.01, 0.09, whineTone);
+  // the gearing never quite runs true: a slow waver of a few cents
+  const waver = graph.gain(4);
+  graph.loop(buffers.jitter, waver, 1.3, 0.7);
+  for (const { o } of oscs) waver.connect(o.detune);
 
-  // Safety valve blowing off while she stands.
-  const valveGain = graph.gain(0, level);
-  const valveTone = graph.filter('bandpass', 1900, 0.9, valveGain);
-  const valveAir = graph.filter('highpass', 800, 0.7, valveTone);
-  graph.loop(buffers.hiss, valveAir, 3.1, 0.9);
+  const growl = graph.gain(0, level);
+  const growlTone = graph.filter('lowpass', 420, 0.8, growl);
+  const hum = audio.createOscillator();
+  hum.type = 'sawtooth';
+  hum.connect(growlTone);
+  hum.start();
 
-  const live = [];
+  // ---- the inverters: a carrier that climbs in steps while she pulls away, then settles
+  const inverter = graph.gain(0, level);
+  const invTone = graph.filter('bandpass', 1500, 4, inverter);
+  const carrier = audio.createOscillator();
+  carrier.type = 'square';
+  carrier.connect(invTone);
+  carrier.start();
+
+  // ---- the blowers and the air conditioning: steady broadband air
+  const blower = graph.gain(0, level);
+  const blowerTone = graph.filter('bandpass', 380, 0.6, blower);
+  graph.loop(buffers.hiss, blowerTone, 2.3, 0.5);
+  const fans = graph.gain(0, level);
+  const fansTone = graph.filter('bandpass', 2600, 0.8, fans);
+  graph.loop(buffers.hiss, fansTone, 0.4, 0.8);
+
   const rel = {};
   const anchor = new Vector3();
-  let next = 0;
-  let stopped = 0;
-  let valveUntil = 0;
-  let count = 0;
-  const state = { effort: 0.7, doppler: 1 };
-
-  const reset = (sFront) => { next = Math.floor(sFront / BEAT) + 1; };
-
-  function cancel(now) {
-    for (const e of live) {
-      if (e.end < now) continue;
-      e.gain.gain.cancelScheduledValues(now);
-      e.gain.gain.setTargetAtTime(0, now, 0.012);
-      e.source.stop(now + 0.09);
-    }
-    live.length = 0;
-  }
-
-  /** The clock was corrected: take back every beat that has not sounded yet, to queue it again. */
-  function requeue(now) {
-    for (let j = live.length - 1; j >= 0; j--) {
-      const e = live[j];
-      if (e.when <= now + 0.004) continue;
-      e.source.stop(now);
-      live.splice(j, 1);
-      if (e.beat < next) next = e.beat;
-    }
-  }
-
-  /** `offset` picks a random stretch of a looping buffer; `shape` writes the envelope. */
-  function shot(beat, buffer, when, stopAt, destination, rate, offset, shape) {
-    const source = audio.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = rate;
-    const gain = graph.gain(0, destination);
-    shape(gain.gain);
-    source.connect(gain);
-    source.onended = () => gain.disconnect();
-    source.start(when, offset);
-    source.stop(stopAt);
-    live.push({ source, gain, beat, when, end: stopAt });
-  }
-
-  function fire(k, eta, S) {
-    const when = Math.max(S.now + 0.002, S.T + eta + S.bias);
-    const period = Math.min(0.55, BEAT / S.v);
-    const effort = state.effort;
-    const start = Math.min(1, (S.v - 0.35) / 1.2);
-    const crowd = Math.max(0.68, Math.min(1.1, 1.14 - S.v / 85));
-    const amp = (0.1 + 0.9 * effort ** 1.5) * ACCENT[mod(k, 4)] * start * crowd * (0.9 + random() * 0.2);
-    const voice = mod(k, 4) + (random() < 0.3 ? 4 : 0);
-    const rate = (0.94 + S.v * 0.0045 + random() * 0.05) * state.doppler;
-    shot(k, buffers.chuffs[voice], when, when + Math.min(0.55, period * 2 + 0.09), chuffIn, rate, 0, (g) => {
-      g.setValueAtTime(amp, when);
-      g.setTargetAtTime(0, when + period * (0.34 + 0.2 * effort), period * 0.2);
-    });
-    count++;
-
-    // Open cylinder cocks while getting under way: "chuff-shhh".
-    if (S.v < 7) {
-      const open = Math.min(1, (7 - S.v) / 4) * start;
-      const len = Math.min(0.8, period * 0.95);
-      shot(k, buffers.hiss, when, when + len + 0.15, cocksTone, 1, random() * 3.5, (g) => {
-        g.setValueAtTime(0, when);
-        g.linearRampToValueAtTime(0.4 * open, when + 0.06);
-        g.setTargetAtTime(0, when + len * 0.55, len * 0.18);
-      });
-    }
-
-    // Coasting: with little steam to cover it, the motion can be heard knocking twice a turn.
-    if (effort < 0.42 && S.v > 3 && mod(k, 2) === 0) {
-      const knock = (0.42 - effort) * 0.34;
-      shot(k, buffers.clacks[mod(k, buffers.clacks.length)], when + period * 0.2, when + period * 0.2 + 0.3, chuffIn, 1.55 + random() * 0.08, 0, (g) => {
-        g.setValueAtTime(knock, when + period * 0.2);
-      });
-    }
-    record?.({ type: 'chuff', k, when, T: S.T, eta, level: amp, effort });
-  }
+  const state = { effort: 0.6, doppler: 1 };
+  let wobble = random() * 10;
 
   function update(S) {
-    // How hard is she working? Pulling hard when gaining speed or climbing, shut off when slowing,
-    // running down a grade or drifting into a station.
-    let target = 0.66 + S.accel * 0.17 + S.grade * 26 + 0.13 * Math.sin(S.now * 0.083) + 0.07 * Math.sin(S.now * 0.21 + 2);
-    if (S.stationNear) target -= 0.42 * S.stationNear;
-    if (S.accel < -0.6) target = 0.14;
-    target = Math.max(0.12, Math.min(1, target));
+    // Pulling hard when gaining speed or climbing, easing off down grades and into stations.
+    let target = 0.55 + S.accel * 0.2 + S.grade * 26 + 0.1 * Math.sin(S.now * 0.083) + 0.06 * Math.sin(S.now * 0.21 + 2);
+    if (S.stationNear) target -= 0.4 * S.stationNear;
+    if (S.accel < -0.6) target = 0.1;
+    target = Math.max(0.08, Math.min(1, target));
     state.effort += (target - state.effort) * (S.fresh ? 1 : 1 - Math.exp(-S.dt / 0.9));
+    wobble += S.dt;
 
-    consist.localToWorld(0, LOCO_ANCHORS.chimney[0], LOCO_ANCHORS.chimney[1], LOCO_ANCHORS.chimney[2], anchor);
+    // the motors are spread along the unit; the leading power car is what a trackside ear catches first
+    consist.localToWorld(0, LOCO_ANCHORS.chimney[0], 0.8, LOCO_ANCHORS.chimney[2], anchor);
     relate(S.listener, anchor.x, anchor.y, anchor.z, rel);
     const L = S.listener;
     const f = consist.vehicles[0].forward;
     state.doppler = S.interior ? 1 : dopplerFactor(-((f.x * S.v - L.vx) * rel.ux + (f.y * S.v - L.vy) * rel.uy + (f.z * S.v - L.vz) * rel.uz));
 
-    const gain = (S.interior ? 0.4 : attenuate(rel.d, 20, 1.16) * 1.3 + 0.045) * S.hidden[0] * (1 + 0.22 * S.tunnel);
-    const cutoff = Math.min(occlusionCutoff(S.hidden[0]), airCutoff(rel.d, rel.front, 42, 750) * (0.34 + 0.66 * state.effort));
+    const gain = (S.interior ? 0.32 : attenuate(rel.d, 22, 1.1) * 1.2 + 0.04) * S.hidden[0] * (1 + 0.25 * S.tunnel);
+    const cutoff = Math.min(occlusionCutoff(S.hidden[0]), airCutoff(rel.d, rel.front, 48, 900));
     ramp(level.gain, gain, S.now, S.tau);
-    ramp(tone.frequency, Math.max(800, cutoff), S.now, S.tau);
-    ramp(pan.pan, S.interior ? rel.pan * 0.5 : rel.pan, S.now, S.tau);
+    ramp(tone.frequency, Math.max(900, cutoff), S.now, S.tau);
+    ramp(pan.pan, S.interior ? rel.pan * 0.4 : rel.pan, S.now, S.tau);
 
-    const slow = Math.max(0, 1 - S.v / 9);
-    ramp(hissGain.gain, 0.028 + 0.12 * slow + 0.02 * state.effort * Math.min(1, S.v / 12), S.now, 0.2);
+    const v = Math.max(0, S.v), d = state.doppler;
+    const moving = Math.min(1, v / 2.5);
+    const e = state.effort;
+    const gear = Math.max(20, v * GEAR_HZ) * d;
+    for (const { o, mult } of oscs) ramp(o.frequency, gear * mult, S.now, 0.05);
+    ramp(whineTone.frequency, Math.min(4200, gear * 1.4 + 200), S.now, 0.1);
+    ramp(whine.gain, moving * (0.05 + 0.13 * e) * (0.7 + 0.3 * Math.min(1, v / 20)), S.now, 0.12);
 
-    stopped = S.v < 1.2 ? stopped + S.dt : 0;
-    if (stopped > 4 && S.now > valveUntil + 9 && random() < S.dt * 0.12) {
-      const len = 2.5 + random() * 3.5;
-      valveUntil = S.now + len;
-      valveGain.gain.setTargetAtTime(0.42, S.now, 0.22);
-      valveGain.gain.setTargetAtTime(0, S.now + len, 0.5);
-      record?.({ type: 'valve', when: S.now });
-    }
+    ramp(hum.frequency, Math.max(18, v * HUM_HZ * 4) * d, S.now, 0.05);
+    ramp(growl.gain, moving * (0.03 + 0.07 * e), S.now, 0.15);
 
-    while (live.length && live[0].end < S.now) live.shift();
-    if (!S.running) return;
-    const first = Math.floor(S.sFront / BEAT) + 1;
-    if (next < first - 1 || next > first + 8) next = first;
-    for (; ; next++) {
-      const eta = arrival(next * BEAT - S.sFront, S);
-      if (eta > LOOKAHEAD) break;
-      if (eta > -0.03) fire(next, eta, S);
-    }
+    // Below about 12 m/s the carrier steps up through its modes, each a little higher; then it holds.
+    const steps = [560, 690, 830, 990, 1160];
+    const mode = Math.min(steps.length - 1, Math.floor(v / 2.6));
+    const slide = (v % 2.6) / 2.6;
+    const pull = Math.max(0, Math.min(1, (14 - v) / 6)) * moving;
+    const f0 = v < 13 ? steps[mode] * (1 + 0.32 * slide) : 1180 + 6 * Math.sin(wobble * 1.3);
+    ramp(carrier.frequency, f0 * d, S.now, 0.04);
+    ramp(invTone.frequency, f0 * d, S.now, 0.04);
+    ramp(inverter.gain, (0.012 + 0.05 * pull) * (0.3 + 0.7 * e), S.now, 0.15);
+
+    ramp(blower.gain, 0.05 + 0.03 * e, S.now, 0.3);
+    ramp(fans.gain, 0.018, S.now, 0.3);
   }
 
-  return { update, reset, cancel, requeue, state, get scheduled() { return count; } };
+  const none = () => {};
+  return { update, reset: none, cancel: none, requeue: none, state, get scheduled() { return 0; } };
 }

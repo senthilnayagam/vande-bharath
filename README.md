@@ -1,5 +1,12 @@
 # The Golden Line
 
+> **Branch `vande-bharat`:** the steam train is replaced by the Vande Bharat Express (Train 18) in its
+> white and navy livery: an aerodynamic driving car at each end, five chair cars, folded pantographs and
+> roof-mounted AC units. Being electric, it has no smoke plume; the chuffing and chime whistle are replaced
+> by traction-motor whine, inverter tones and an air horn, and the **C** key puts you in the driver's seat
+> behind the raked windscreen. The model lives in `src/train/vb.js`. The furnished saloon interior is still
+> the original heritage one.
+
 An endless steam train ride through European-style countryside, in a browser tab, built in three.js
 on WebGPU. It starts at golden hour and runs through sunset into dusk, past wheat fields, lakes,
 rivers, pine forest, tunnels, station towns and a great stone viaduct, while the train's lights come

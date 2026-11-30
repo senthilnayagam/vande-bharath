@@ -6,17 +6,14 @@ import { relate, attenuate, airCutoff, occlusionCutoff, dopplerFactor, ramp } fr
 export const LOOKAHEAD = 0.16;
 
 // Where the wheels are, in metres behind each vehicle's front, grouped as they are heard. These match the
-// wheels the train module draws (a 4-6-0, a six-wheeled tender, and coach bogies of 2.4 m wheelbase about
-// the pivots in consist.js), so every strike sounds as a visible wheel crosses a visible fishplate.
+// wheels the train module draws (every car of the Vande Bharat rides on two bogies of 2.4 m wheelbase about
+// the pivots in consist.js), so every strike sounds as a visible wheel crosses a visible fishplate. The
+// driving cars carry a little more weight over their leading bogie.
+const bogiePair = (v, lead = 0.95) => [v.pivotFront, v.pivotRear].map((pivot, k) => ({ axles: [pivot - 1.2, pivot + 1.2], weight: k ? 0.95 : lead, rate: 1.0 }));
 const GROUPS = {
-  loco: (v) => [
-    { axles: [v.pivotFront - 1.02, v.pivotFront + 1.02], weight: 0.82, rate: 1.03 },        // leading bogie
-    { axles: [1.25, -0.95, -3.15].map((z) => v.length / 2 - z), weight: 1.22, rate: 0.8 },   // heavy drivers
-  ],
-  tender: (v) => [
-    { axles: [2.25, 0, -2.25].map((z) => v.length / 2 - z), weight: 1.0, rate: 0.92 },
-  ],
-  coach: (v) => [v.pivotFront, v.pivotRear].map((pivot) => ({ axles: [pivot - 1.2, pivot + 1.2], weight: 0.95, rate: 1.0 })),
+  loco: (v) => bogiePair(v, 1.05),
+  tail: (v) => bogiePair(v),
+  coach: (v) => bogiePair(v),
 };
 
 /** Seconds until `gap` metres are covered, allowing for the regulator or the brakes. */

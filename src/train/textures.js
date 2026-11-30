@@ -27,7 +27,7 @@ const uvRect = (W, H) => ([x, y, w, h]) => [x / W, 1 - (y + h) / H, (x + w) / W,
 
 // ------------------------------------------------------------------ lettering, plates, crest
 export const NAME_ROW_PX = 104;
-export const COACH_NAMES = ['CELANDINE', 'ROSALIND', 'EVANGELINE', 'MARIGOLD', 'AURELIA'];
+export const COACH_NAMES = ['C1', 'C2', 'C3', 'C4', 'C5'];
 
 const DECAL = [2048, 1024];
 const DECAL_PX = {
@@ -58,6 +58,21 @@ function spaced(g, text, cx, cy, spacing, draw) {
   const widths = [...text].map((ch) => g.measureText(ch).width + spacing);
   let x = cx - (widths.reduce((a, b) => a + b, 0) - spacing) / 2;
   [...text].forEach((ch, k) => { draw(ch, x + (widths[k] - spacing) / 2, cy); x += widths[k]; });
+}
+
+/** Modern vinyl lettering: a plain bold sans in one flat colour. */
+function vinyl(g, text, cx, cy, size, spacing, maxWidth, colour) {
+  g.save();
+  g.font = `600 ${size}px "Helvetica Neue", Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const total = [...text].reduce((a, ch) => a + g.measureText(ch).width + spacing, -spacing);
+  const sx = Math.min(1, maxWidth / total);
+  g.translate(cx, cy);
+  g.scale(sx, 1);
+  g.fillStyle = colour;
+  spaced(g, text, 0, 0, spacing, (ch, x) => g.fillText(ch, x, 0));
+  g.restore();
 }
 
 /** Gilded signwriting: black blocked shadow, dark keyline, gold face with a bright top edge. */
@@ -234,22 +249,11 @@ function gauge(g, [x, y, w], needle) {
 function decalAtlas() {
   const [c, g] = canvas(...DECAL);
   const [lx, ly, lw, lh] = DECAL_PX.letterboard;
-  gilded(g, 'THE  GOLDEN  LINE', lx + lw / 2, ly + lh / 2, 68, 16, lw - 30);
+  // Vande Bharat lettering in the livery's navy, for the white flanks
+  vinyl(g, 'VANDE  BHARAT  EXPRESS', lx + lw / 2, ly + lh / 2 + 2, 72, 10, lw - 40, '#0b1f4a');
   COACH_NAMES.forEach((name, k) => {
     const [x, y, w, h] = DECAL_PX.name;
-    const cy = y + k * NAME_ROW_PX + h / 2;
-    gilded(g, name, x + w / 2, cy, 70, 14, w - 200);
-    // scrollwork either side of the name
-    g.save();
-    g.strokeStyle = '#dcab46'; g.lineWidth = 4; g.lineCap = 'round';
-    for (const s of [-1, 1]) {
-      const ex = x + w / 2 + s * 292;
-      g.beginPath(); g.moveTo(ex, cy); g.bezierCurveTo(ex + s * 30, cy - 34, ex + s * 74, cy - 8, ex + s * 52, cy + 6);
-      g.bezierCurveTo(ex + s * 38, cy + 14, ex + s * 30, cy - 4, ex + s * 44, cy - 6); g.stroke();
-      g.beginPath(); g.moveTo(ex, cy + 4); g.bezierCurveTo(ex + s * 26, cy + 30, ex + s * 62, cy + 24, ex + s * 84, cy + 12); g.stroke();
-      g.beginPath(); g.arc(ex - s * 10, cy + 1, 5, 0, Math.PI * 2); g.fillStyle = '#e9bd58'; g.fill();
-    }
-    g.restore();
+    vinyl(g, name, x + w / 2, y + k * NAME_ROW_PX + h / 2, 80, 8, w - 40, '#0b1f4a');
   });
   drawCrest(g, DECAL_PX.crest[0], DECAL_PX.crest[1], DECAL_PX.crest[2]);
   plate(g, DECAL_PX.locoPlate, '1927', '#140c0a', 70, 6);

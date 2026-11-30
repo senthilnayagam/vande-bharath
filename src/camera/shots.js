@@ -586,14 +586,12 @@ export function createShots({ world, consist }) {
   };
 
   // ---------------------------------------------------------------- the driver's view (C)
-  // The cab's front windows are two small dark ports, so the road is watched as drivers watched it: from the
-  // left side of the cab, head out past the side sheet, looking along the boiler. Locomotive frame: +x is the
-  // left, y is above the rail head, +z is forward. The eye is a standing man's height over the footplate, far
-  // enough out (0.4 m) to see past the cab front, well inside the nearest platform edge (2.35 m).
-  const CAB_EYE = [1.74, 3.18, -4.92];
-  const CAB_AIM = [0.9, 2.05, 6.0];
-  // metres from the front buffer to the driving axle under the cab: the one whose rail joints are felt
-  const CAB_AXLE = VEHICLE_SPECS.loco.length / 2 + 3.15;
+  // From the driver's seat of the leading Vande Bharat car, on the left of the desk, looking out through the
+  // big raked windscreen. Car frame: +x is the left, y is above the rail head, +z is forward.
+  const CAB_EYE = [0.5, 3.0, VEHICLE_SPECS.loco.length / 2 - 4.55];
+  const CAB_AIM = [0.25, 2.1, 40.0];
+  // metres from the front of the car to the leading axle, whose rail joints are felt first
+  const CAB_AXLE = VEHICLE_SPECS.loco.pivotFront - 1.2;
   const cab = {
     id: 'cab', label: "Driver's cab", minTime: 8, maxTime: 10,
     fits: () => true,
@@ -608,7 +606,7 @@ export function createShots({ world, consist }) {
           const past = (((ctx.sFront - CAB_AXLE) % RAIL_JOINT) + RAIL_JOINT) % RAIL_JOINT;
           const since = past / Math.max(3, ctx.speed);
           const knock = pace * Math.exp(-since / 0.13) * Math.sin(since * Math.PI * 12);
-          // the slow roll of the engine on its springs, and a fine tremor over it
+          // the slow sway of the car on its air springs, and a fine tremor over it
           const x = pace * (0.014 * noise.noise1(t * 0.85, seed) + 0.0025 * noise.noise1(t * 7.1, seed + 1));
           const y = pace * (0.008 * noise.noise1(t * 1.35, seed + 2) + 0.0025 * noise.noise1(t * 10.7, seed + 3)) + 0.007 * knock
             + 0.0015 * Math.sin(t * 1.7);

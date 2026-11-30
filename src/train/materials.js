@@ -71,7 +71,9 @@ export function createMaterials(ctx, tex) {
 
     // Service dirt: brown ballast dust and oil thrown up low down, soot settling on top of engine and tender.
     const speck = noise(vec2(P.z.mul(2.9).add(P.x.mul(1.7)), P.y.mul(3.3).add(P.x.mul(0.9)))).b;
-    const roadDust = smoothstep(1.75, 0.35, P.y).mul(grime.r.mul(0.9).add(speck.mul(0.6))).mul(surf.y.mul(0.6).oneMinus()).clamp(0, 1);
+    // Modern stock (the Vande Bharat flags it with a tiny negative panel height) is washed: far less dirt.
+    const clean = step(panel.w, -0.0001).mul(step(-0.001, panel.w));
+    const roadDust = smoothstep(1.75, 0.35, P.y).mul(grime.r.mul(0.9).add(speck.mul(0.6))).mul(surf.y.mul(0.6).oneMinus()).mul(clean.mul(-0.8).add(1)).clamp(0, 1);
     const soot = smoothstep(2.9, 3.58, P.y).mul(smoothstep(0.22, 0.72, grime.g.add(speck.mul(0.4)))).mul(surf.y.mul(0.6).oneMinus());
     // oil and wet ash run down from every joint and filler and are never quite wiped off
     const where = smoothstep(0.42, 0.72, grime.r);
@@ -84,12 +86,12 @@ export function createMaterials(ctx, tex) {
     const busy = length(fwidth(normalWorld));
 
     const albedo = Fn(() => {
-      const c = base.mul(grime.g.sub(0.5).mul(0.42).add(streak.b.sub(0.5).mul(where.mul(0.15).add(0.06))).mul(surf.y.mul(0.85).oneMinus()).add(1)).toVar();
+      const c = base.mul(grime.g.sub(0.5).mul(0.42).add(streak.b.sub(0.5).mul(where.mul(0.15).add(0.06))).mul(surf.y.mul(0.85).oneMinus()).mul(clean.mul(-0.7).add(1)).add(1)).toVar();
       c.assign(mix(c, vec3(0.006, 0.006, 0.006), lining.y));
       // The engine's lining is quiet ochre paint; the coaches carry gold leaf.
       c.assign(mix(c, mix(vec3(0.24, 0.12, 0.027), vec3(0.72, 0.36, 0.055), coachLining), lining.x));
       c.assign(mix(c, decal.rgb, mark));
-      c.assign(mix(c, vec3(0.0055, 0.0042, 0.0028), oil.mul(0.36)));
+      c.assign(mix(c, vec3(0.0055, 0.0042, 0.0028), oil.mul(0.36).mul(clean.oneMinus())));
       c.assign(mix(c, vec3(0.05, 0.033, 0.019), roadDust.mul(0.58)));
       c.assign(mix(c, vec3(0.0052, 0.005, 0.0048), soot.mul(0.66).mul(coachLining.oneMinus())));
       return c.mul(occluded);
