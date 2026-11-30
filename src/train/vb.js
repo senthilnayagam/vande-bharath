@@ -253,7 +253,7 @@ export function buildDrivingCar(textures) {
 
   // ---- the cab: lined walls, a floor, the desk under the windscreen, two seats and a back bulkhead
   const cabRows = range(0.35, N + 1.4, 0.25);
-  for (let seg = 1; seg < 7; seg++) {
+  for (let seg = 0; seg < 7; seg++) {
     const rows = seg < 6 ? cabRows : cabRows.filter((z) => z <= w0 + 1e-6 || z >= w1 - 1e-6);
     if (seg === 6) {
       I.pair(skin(range(0.35, w0, 0.2), seg, { inset: 0.05, inside: true }), PAINT.vbCab);
@@ -262,6 +262,8 @@ export function buildDrivingCar(textures) {
   }
   const floorY = 1.4;
   I.add(slab(-1.3, 1.3, floorY - 0.04, floorY, TIP - (N + 1.4), TIP - 1.6), PAINT.vbDesk);
+  // under the hood ahead of the desk the nose is closed off, so nothing outside shows through its inside
+  I.add(surface((u, v) => { const z = lerp(0.3, 1.7, v); const p = point(z, -0.6); return [lerp(-p[0], p[0], u), p[1], TIP - z]; }, 6, 8, () => [0, 1, 0]), PAINT.vbDesk);
   {
     // back bulkhead with a door
     const zb = TIP - (N + 1.4);
@@ -271,12 +273,20 @@ export function buildDrivingCar(textures) {
     I.add(polygon(outline, [], (x, y) => [x, y, zb], [0, 0, 1]), PAINT.vbCab);
     I.add(slab(-0.38, 0.38, floorY, 3.35, zb + 0.005, zb + 0.03, 0.01), PAINT.vbDesk);
   }
+  // the dashboard cowl: closes the hollow of the nose under the windscreen's lower edge
+  I.add(surface((u, v) => {
+    const zeta = lerp(0.9, 2.7, v);
+    const [ex, ey, ez] = point(zeta, SCREEN_THETA);
+    return [lerp(-ex, ex, u) * 0.97, ey - 0.04, ez];
+  }, 8, 10, () => [0, 1, 0]), PAINT.vbDesk);
   // the desk: a sloping console right across the cab under the glass
   {
     const zf = TIP - 2.55, zr = TIP - 3.55;
     const deskTop = (x, t) => [x, lerp(2.18, 2.08, t), lerp(zf, zr, t)];
     I.add(surface((u, v) => deskTop(lerp(-1.05, 1.05, u), v), 6, 2, () => [0, 1, 0.3]), PAINT.vbDesk);
     I.add(surface((u, v) => [lerp(-1.05, 1.05, u), lerp(floorY, 2.08, v), zr], 6, 2, () => [0, 0, -1]), PAINT.vbDesk);
+    // a bulkhead at the desk's front edge, up to the cowl, so the hollow nose never shows under the glass
+    I.add(surface((u, v) => [lerp(-1.25, 1.25, u), lerp(floorY - 0.2, 2.34, v), zf + 0.01], 6, 4, () => [0, 0, -1]), PAINT.vbDesk);
     for (const sx of [1, -1]) I.add(surface((u, v) => [sx * 1.05, lerp(floorY, lerp(2.18, 2.08, u), v), lerp(zf, zr, u)], 2, 2, () => [sx, 0, 0]), PAINT.vbDesk);
     // the driver's screens and the controller
     for (const [x, w] of [[0.78, 0.36], [0.36, 0.36], [-0.5, 0.42]]) {
