@@ -11,3 +11,4 @@ mkdir -p film
 VIDEO_ENCODER=${VIDEO_ENCODER:-libx264} node tools/render-video.mjs \
   --plan tools/film-vande-bharat.json --html index.html --out film --name vande-bharat-60s
 echo "Done: film/vande-bharat-60s.mp4"
+sh tools/make-davinci-project.sh
