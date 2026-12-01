@@ -143,7 +143,7 @@ function drawCrest(g, x, y, s) {
   g.beginPath(); g.arc(cx, cy, 140, 0, Math.PI * 2); g.fillStyle = goldFill(g, 60, 340); g.fill();
   g.beginPath(); g.arc(cx, cy, 134, 0, Math.PI * 2); g.fillStyle = '#4a0b10'; g.fill();
   g.beginPath(); g.arc(cx, cy, 97, 0, Math.PI * 2); g.fillStyle = goldFill(g, 100, 300); g.fill();
-  arcText(g, 'THE GOLDEN LINE', cx, cy, 116, -Math.PI / 2, 3.5, 27);
+  arcText(g, 'THE VANDE BHARATH', cx, cy, 116, -Math.PI / 2, 3.5, 27);
   arcText(g, 'RAILWAY', cx, cy, 116, Math.PI / 2, 1.7, 27, true);
   for (const a of [0, Math.PI]) { g.beginPath(); g.arc(cx + Math.cos(a) * 116, cy + Math.sin(a) * 116, 6, 0, Math.PI * 2); g.fillStyle = '#f6d680'; g.fill(); }
   // roundel: sun going down between hills over the converging rails
@@ -650,7 +650,7 @@ function artAtlas() {
     g.fillStyle = '#4a0b10'; g.textAlign = 'center';
     g.font = 'italic bold 30px Georgia, serif'; g.fillText('Dinner', x + w / 2, y + 52);
     g.font = '13px Georgia, serif';
-    ['THE GOLDEN LINE', '', 'Consomme Julienne', 'River Trout, Meuniere', 'Saddle of Lamb', 'New Potatoes, Peas', 'Apple Charlotte', 'Cheese and Coffee'].forEach((t, i) => g.fillText(t, x + w / 2, y + 84 + i * 21));
+    ['THE VANDE BHARATH', '', 'Consomme Julienne', 'River Trout, Meuniere', 'Saddle of Lamb', 'New Potatoes, Peas', 'Apple Charlotte', 'Cheese and Coffee'].forEach((t, i) => g.fillText(t, x + w / 2, y + 84 + i * 21));
   }
   {
     const [x, y, w, h] = ART_PX.notice;
