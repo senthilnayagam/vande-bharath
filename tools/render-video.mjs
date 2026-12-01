@@ -31,7 +31,7 @@ const segments = plan.segments.filter((s) => !ONLY || ONLY.includes(s.name)).map
 
 // ---------------------------------------------------------------- teardown, installed before anything starts
 const LOCK = path.join(os.tmpdir(), 'golden-line-gpu.lock');
-const STALL_MS = 6 * 60 * 1000;
+const STALL_MS = (process.env.GL_SOFTWARE === '1' ? 90 : 6) * 60 * 1000;
 let held = false, browser = null, beat = null, progressAt = Date.now();
 const alive = () => { progressAt = Date.now(); };
 const children = new Set();
@@ -89,13 +89,19 @@ const ffmpeg = (argv) => run('ffmpeg', ['-hide_banner', '-nostdin', '-y', ...arg
 const NVENC = ['-c:v', 'h264_nvenc', '-preset', 'p7', '-tune', 'hq', '-profile:v', 'high', '-level:v', '4.2', '-rc', 'vbr',
   '-cq', '19', '-b:v', '0', '-maxrate', '40M', '-bufsize', '62M', '-spatial-aq', '1', '-temporal-aq', '1', '-rc-lookahead', '32',
   '-bf', '0', '-g', String(FPS * 2)];
+// VIDEO_ENCODER=libx264 (or h264_videotoolbox on a Mac) where there is no NVIDIA encoder.
+const ENCODER = process.env.VIDEO_ENCODER === 'libx264'
+  ? ['-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-profile:v', 'high', '-level:v', '4.2', '-bf', '0', '-g', String(FPS * 2)]
+  : process.env.VIDEO_ENCODER === 'h264_videotoolbox'
+    ? ['-c:v', 'h264_videotoolbox', '-b:v', '16M', '-profile:v', 'high', '-bf', '0', '-g', String(FPS * 2)]
+    : NVENC;
 // The frames are full-range sRGB: convert with the BT.709 matrix players assume for HD, and say so in the stream.
 const TO_YUV = 'scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p,'
   + 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
 
 function startEncoder(file) {
   const { child, done } = run('ffmpeg', ['-hide_banner', '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', 'pipe:0',
-    '-vf', TO_YUV, ...NVENC, '-video_track_timescale', '15360', file], { input: true });
+    '-vf', TO_YUV, ...ENCODER, '-video_track_timescale', '15360', file], { input: true });
   child.stdin.on('error', () => {});    // a dead encoder is reported by `done`
   // Waiting for the pipe to drain must also end if the encoder dies, or the tool would wait for ever.
   const write = (buffer) => new Promise((resolve, reject) => {
@@ -134,7 +140,7 @@ fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(path.join(OUT, 'segments'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'stills'), { recursive: true });
 await acquireLock();
-browser = await launchGPU({ headless: true });
+browser = await launchGPU({ headless: process.env.HEADED !== '1' });   // HEADED=1 shows the window
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
 const problems = [];
 page.on('console', (m) => {
@@ -296,7 +302,7 @@ const packets = (await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', 
   .trim().split(/\r?\n/).map((l) => { const [t, f] = l.split(','); return { t: Number(t), key: f.startsWith('K') }; }).sort((x, y) => x.t - y.t);
 const uneven = packets.filter((p, i) => i && Math.abs(p.t - packets[i - 1].t - 1 / FPS) > 0.0006).length;
 const cutsWithoutKey = report.filter((t) => !packets[t.startFrame]?.key).map((t) => t.name);
-const decoded = await ffmpeg(['-hwaccel', 'cuda', '-i', film, '-map', '0:v', '-f', 'null', '-']);
+const decoded = await ffmpeg([...(ENCODER === NVENC ? ['-hwaccel', 'cuda'] : []), '-i', film, '-map', '0:v', '-f', 'null', '-']);
 const decodedFrames = Number([...decoded.err.matchAll(/frame=\s*(\d+)/g)].pop()?.[1]);
 const finalSound = await loudness(film);
 // the rejoin instructions in the cut list, tried for real

@@ -1,0 +1,18 @@
+{
+  "fps": 24,
+  "width": 1920,
+  "height": 1080,
+  "scale": 1,
+  "segments": [
+    { "name": "01-golden-hour-opening", "preset": "hero", "from": 0, "seconds": 6, "still": 1.5 },
+    { "name": "02-chair-car-aisle", "preset": "interior", "from": 0.5, "seconds": 6, "still": 2.5, "options": { "variant": 1 } },
+    { "name": "03-viaduct", "preset": "bridge", "from": 0.5, "seconds": 6, "still": 3.0, "horn": "viaduct" },
+    { "name": "04-trackside-pass", "preset": "trackside", "passFrom": -4, "seconds": 6, "still": 4.0 },
+    { "name": "05-tunnel-exit", "preset": "tunnel", "from": 0.3, "seconds": 6, "still": 3.5 },
+    { "name": "06-drivers-cab", "preset": "cab", "from": 0.5, "seconds": 6, "still": 3.0 },
+    { "name": "07-window-seat-sunset", "preset": "interior", "from": 0.5, "seconds": 6, "still": 3.0, "options": { "variant": 0, "time": 0.34 } },
+    { "name": "08-sunset-in-the-fields", "preset": "sunset", "from": 0.5, "seconds": 6, "still": 2.5 },
+    { "name": "09-night-chair-car", "preset": "dusk-interior", "from": 0.5, "seconds": 6, "still": 2.0, "options": { "time": 0.78 } },
+    { "name": "10-night-lights-passing", "preset": "dusk", "passFrom": -4.5, "seconds": 6, "still": 4.0, "options": { "time": 0.8 } }
+  ]
+}

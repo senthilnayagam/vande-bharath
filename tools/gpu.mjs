@@ -3,7 +3,10 @@
 import { chromium } from 'playwright';
 
 // d3d11 only exists on Windows; elsewhere Dawn's WebGPU and ANGLE both run on Vulkan.
-const ANGLE = process.platform === 'win32' ? ['--use-angle=d3d11'] : ['--use-angle=vulkan', '--enable-features=Vulkan'];
+// On macOS ANGLE and Dawn run on Metal.
+const ANGLE = process.platform === 'win32' ? ['--use-angle=d3d11'] : process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=vulkan', '--enable-features=Vulkan'];
+// GL_SOFTWARE=1: render on the CPU (SwiftShader), for machines with no usable GPU. Slow, but it works anywhere.
+const SOFTWARE_RENDER = process.env.GL_SOFTWARE === '1';
 export const GPU_ARGS = [
   ...ANGLE,
   '--use-gl=angle',
@@ -21,9 +24,11 @@ export async function launchGPU({ headless = true, extraArgs = [] } = {}) {
   // happen silently. assertGPU() still checks the adapter itself, since flags prove nothing.
   const browser = await chromium.launch({
     headless,
-    channel: 'chromium',
-    args: [...GPU_ARGS, ...extraArgs],
-    ignoreDefaultArgs: ['--enable-unsafe-swiftshader'],
+    channel: process.env.CHROME_PATH ? undefined : 'chromium',
+    executablePath: process.env.CHROME_PATH || undefined,   // a browser of your own, if Playwright's is not installed
+    args: SOFTWARE_RENDER ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...extraArgs]
+      : [...GPU_ARGS, ...extraArgs],
+    ignoreDefaultArgs: SOFTWARE_RENDER ? [] : ['--enable-unsafe-swiftshader'],
   });
   // On Linux, headless Chromium's first requestAdapter() returns null and the next one gets the NVIDIA
   // adapter, so every page retries before three.js asks for it.
@@ -57,7 +62,9 @@ export async function assertGPU(page, { log = true } = {}) {
   const desc = w ? `${w.vendor} ${w.architecture} ${w.device} ${w.description}` : 'none';
   if (log) console.log(`[gpu] webgpu: ${desc.trim()}${w?.fallback ? ' (FALLBACK)' : ''} | webgl: ${info.webgl}`);
   if (!w) throw new Error(`No WebGPU adapter (${info.webgpuError || 'requestAdapter returned null'})`);
+  if (SOFTWARE_RENDER) return info;
   if (w.fallback || SOFTWARE.test(desc) || SOFTWARE.test(info.webgl)) throw new Error(`CPU rasteriser: ${desc} | ${info.webgl}`);
-  if (!/nvidia/i.test(`${desc} ${info.webgl}`)) throw new Error(`Not on the discrete NVIDIA GPU: ${desc} | ${info.webgl}`);
+  // a Mac renders on its own Apple GPU; elsewhere the discrete NVIDIA card is insisted on
+  if (process.platform !== 'darwin' && !/nvidia/i.test(`${desc} ${info.webgl}`)) throw new Error(`Not on the discrete NVIDIA GPU: ${desc} | ${info.webgl}`);
   return info;
 }
