@@ -1,5 +1,5 @@
-// Steam, smoke and the small living things: the engine's plume, birds over the country and dust in
-// the sunbeams of the camera coach.
+// The small living things: birds over the country and dust in the sunbeams of the camera coach. (The
+// steam plume of the old engine is still here, switched off: the Vande Bharat is electric.)
 import { Vector3 } from 'three/webgpu';
 import { viewportDepthTexture } from 'three/tsl';
 import { bakePuffAtlas } from './puff-atlas.js';
@@ -11,6 +11,9 @@ import { createPlume, CAPACITY } from './plume.js';
 import { lightSmoke } from './lighting.js';
 import { createBirds } from './birds.js';
 import { createMotes } from './motes.js';
+
+// The Vande Bharat is electric: no chimney, no steam. The plume machinery is kept, switched off here.
+const STEAM = false;
 
 export async function create(ctx) {
   const { renderer, camera, atmosphere, tod, world, consist } = ctx;
@@ -32,6 +35,7 @@ export async function create(ctx) {
   let cpuMs = 0, jumpMs = 0;
   let snap = true;
   let hidden = false;           // tools only: A/B the GPU cost
+  let quiet = false;            // the idle plume has been cleared away
 
   // Where the sun falls on screen, for the shader's march toward it. When it is behind the camera the
   // forward-scatter terms are zero anyway, so any stable direction (straight up) will do.
@@ -83,8 +87,14 @@ export async function create(ctx) {
   return {
     update(frame) {
       const start = performance.now();
-      plume.advance(frame);
-      drawSmoke(frame);
+      if (STEAM) {
+        plume.advance(frame);
+        drawSmoke(frame);
+      } else if (!quiet) {
+        smoke.commit(0);
+        shadow.update(frame, tod.params, atmosphere.uniforms.lightDir.value, false);
+        quiet = true;
+      }
       birds.update(frame);
       motes.update(frame, tod.params);
       if (hidden) { birds.mesh.visible = false; motes.mesh.visible = false; }
@@ -92,7 +102,7 @@ export async function create(ctx) {
     },
     onJump(frame) {
       const start = performance.now();
-      plume.reset(frame);
+      if (STEAM) plume.reset(frame);
       jumpMs = performance.now() - start;
       birds.scatter(frame);
       snap = true;
@@ -101,7 +111,7 @@ export async function create(ctx) {
       birds.warmup(on);
       motes.warmup(on);
       shadow.warmup(on);
-      if (!on) return;
+      if (!on) { quiet = false; return; }
       const b = smoke.buffers;
       b.pos.array.set([0, -500, 0, 1], 0);
       b.sprite.array.set([0, 0, 0, 0], 0);

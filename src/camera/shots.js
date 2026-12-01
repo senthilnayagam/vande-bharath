@@ -3,7 +3,7 @@
 // All positions are true world coordinates; the cameraman applies the floating origin.
 import * as THREE from 'three/webgpu';
 import { clamp, lerp, smoothstep, smootherstep } from '../core/math.js';
-import { CAMERA_COACH, COACH, RAIL_JOINT, VEHICLE_SPECS } from '../train/consist.js';
+import { CAMERA_COACH, COACH, RAIL_JOINT, VEHICLE_SPECS, SEAT_ROWS } from '../train/consist.js';
 import { TUNNEL_CROWN, MILE_QUARTER, POLE_SPACING } from '../world/config.js';
 import { hashFloat } from '../core/rng.js';
 
@@ -379,8 +379,6 @@ export function createShots({ world, consist }) {
       return null;
     },
     create(c, rng, opts = {}) {
-      // The sun is low ahead on the +x side and its light travels back down the car, so both views look
-      // back along the train: that way the lit faces of the seats and the window are in frame together.
       const side = opts.side ?? 1;
       const variant = opts.variant ?? (rng.chance(0.6) ? 0 : 1);
       const zk = COACH.windowCentres[opts.bay ?? rng.int(2, 4)];
@@ -393,20 +391,21 @@ export function createShots({ world, consist }) {
           const u = smootherstep(0, 1, t / 11);
           const breathe = Math.sin(t * 0.55) * 0.012;
           if (variant === 0) {
-            // In the window seat: over the table to the sunlit chair facing, the country sliding by beside it.
-            eye.set(side * (0.6 - 0.03 * u), COACH.floorY + 1.25 + breathe, zk + 0.9 - 0.12 * u);
-            aim.set(side * (1.08 - 0.03 * u), 2.14 + breathe, zk - 0.98 + 0.16 * u);
+            // In a window seat of the chair car: past the seat backs ahead to the wide window and the country.
+            const row = SEAT_ROWS.reduce((best, z) => (Math.abs(z - zk) < Math.abs(best - zk) ? z : best), SEAT_ROWS[0]);
+            eye.set(side * (1.0 - 0.04 * u), COACH.floorY + 1.2 + breathe, row - 0.1 + 0.05 * u);
+            aim.set(side * (1.3 - 0.05 * u), 2.32 + breathe, row + 1.9 + 0.1 * u);
           } else {
-            // Across the aisle: one table, its lamp and the sunlit armchair against the window. The lens sits
-            // at a seated eye and looks nearly level, so the country and its sky fill the upper frame.
-            eye.set(-side * (0.4 - 0.08 * u), COACH.floorY + 1.31 + breathe, zk + 0.8 - 0.12 * u);
-            aim.set(side * 1.0, 2.295 + breathe * 0.5, zk - 0.62 + 0.12 * u);
+            // Standing at the end of the car, looking back down the aisle: every row of blue seats facing the
+            // lens, the windows down both sides and the light lines along the ceiling.
+            eye.set(0.22 - 0.05 * u, COACH.floorY + 1.62 + breathe, COACH.saloonHalfLength - 0.35 - 0.6 * u);
+            aim.set(0.12, COACH.floorY + 1.05, -6.5);
           }
           consist.localToWorld(CAMERA_COACH, eye.x, eye.y, eye.z, out.position);
           consist.localToWorld(CAMERA_COACH, aim.x, aim.y, aim.z, out.target);
           q.copy(consist.vehicles[CAMERA_COACH].quaternion);
           out.up.set(0, 1, 0).applyQuaternion(q);
-          out.fov = variant === 0 ? 60 : 52;
+          out.fov = variant === 0 ? 62 : 64;
           out.near = 0.04;
         },
       };
@@ -586,14 +585,12 @@ export function createShots({ world, consist }) {
   };
 
   // ---------------------------------------------------------------- the driver's view (C)
-  // The cab's front windows are two small dark ports, so the road is watched as drivers watched it: from the
-  // left side of the cab, head out past the side sheet, looking along the boiler. Locomotive frame: +x is the
-  // left, y is above the rail head, +z is forward. The eye is a standing man's height over the footplate, far
-  // enough out (0.4 m) to see past the cab front, well inside the nearest platform edge (2.35 m).
-  const CAB_EYE = [1.74, 3.18, -4.92];
-  const CAB_AIM = [0.9, 2.05, 6.0];
-  // metres from the front buffer to the driving axle under the cab: the one whose rail joints are felt
-  const CAB_AXLE = VEHICLE_SPECS.loco.length / 2 + 3.15;
+  // From the driver's seat of the leading Vande Bharat car, on the left of the desk, looking out through the
+  // big raked windscreen. Car frame: +x is the left, y is above the rail head, +z is forward.
+  const CAB_EYE = [0.5, 3.0, VEHICLE_SPECS.loco.length / 2 - 4.55];
+  const CAB_AIM = [0.25, 2.1, 40.0];
+  // metres from the front of the car to the leading axle, whose rail joints are felt first
+  const CAB_AXLE = VEHICLE_SPECS.loco.pivotFront - 1.2;
   const cab = {
     id: 'cab', label: "Driver's cab", minTime: 8, maxTime: 10,
     fits: () => true,
@@ -608,7 +605,7 @@ export function createShots({ world, consist }) {
           const past = (((ctx.sFront - CAB_AXLE) % RAIL_JOINT) + RAIL_JOINT) % RAIL_JOINT;
           const since = past / Math.max(3, ctx.speed);
           const knock = pace * Math.exp(-since / 0.13) * Math.sin(since * Math.PI * 12);
-          // the slow roll of the engine on its springs, and a fine tremor over it
+          // the slow sway of the car on its air springs, and a fine tremor over it
           const x = pace * (0.014 * noise.noise1(t * 0.85, seed) + 0.0025 * noise.noise1(t * 7.1, seed + 1));
           const y = pace * (0.008 * noise.noise1(t * 1.35, seed + 2) + 0.0025 * noise.noise1(t * 10.7, seed + 3)) + 0.007 * knock
             + 0.0015 * Math.sin(t * 1.7);

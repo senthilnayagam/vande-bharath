@@ -1,16 +1,16 @@
-// The chime whistle: four detuned bells of steam with breath noise, a scoop as pressure builds and a
-// sag as the cord is released. It speaks before tunnels, out over viaducts, on the approach to stations
+// The air horn of the Vande Bharat: three reedy trumpets sounded together, brassy and bright, with the
+// rush of air through the valve. It speaks before tunnels, out over viaducts, on the approach to stations
 // and now and then in open country, never close enough together to grate.
 import { Vector3 } from 'three/webgpu';
 import { LOCO_ANCHORS } from '../../train/consist.js';
 import { relate, attenuate, airCutoff, ramp, dopplerFactor } from '../spatial.js';
 
-// A wistful C sharp minor sixth; the low bells speak a little after the high ones.
+// A bright major chord, high and penetrating as Indian electric units' horns are; every trumpet speaks
+// almost at once.
 const CHIME = [
-  { f: 277.18, amp: 1.0, late: 0.028 },
-  { f: 329.63, amp: 0.86, late: 0.014 },
-  { f: 415.3, amp: 0.78, late: 0.0 },
-  { f: 466.16, amp: 0.52, late: 0.008 },
+  { f: 370.0, amp: 1.0, late: 0.012 },
+  { f: 466.16, amp: 0.85, late: 0.0 },
+  { f: 554.37, amp: 0.62, late: 0.006 },
 ];
 
 /** [start, length] of each pull on the cord. */
@@ -34,7 +34,8 @@ export function createWhistle(graph, { world, consist, random, record }) {
   const tone = graph.filter('lowpass', 5200, 0.7, pan);
   const dry = graph.gain(0.5, tone);
 
-  const harmonics = [0, 1, 0.42, 0.3, 0.13, 0.085, 0.04, 0.026, 0.012];
+  // a reed horn is rich in overtones: close to a soft-edged sawtooth
+  const harmonics = [0, 1, 0.62, 0.48, 0.36, 0.27, 0.2, 0.15, 0.11, 0.08, 0.06, 0.045, 0.03];
   const wave = audio.createPeriodicWave(new Float32Array(harmonics.length), Float32Array.from(harmonics));
 
   // Doppler, in cents, shared by every pipe.
@@ -60,9 +61,9 @@ export function createWhistle(graph, { world, consist, random, record }) {
     const keep = (node) => { nodes.push(node); return node; };
     const out = keep(graph.gain(0, dry));
     out.gain.setValueAtTime(0, when);
-    out.gain.linearRampToValueAtTime(0.78 * force, when + 0.085);
-    out.gain.setTargetAtTime(force, when + 0.085, 0.3);
-    out.gain.setTargetAtTime(0, when + length, 0.095);
+    out.gain.linearRampToValueAtTime(0.9 * force, when + 0.04);
+    out.gain.setTargetAtTime(force, when + 0.04, 0.15);
+    out.gain.setTargetAtTime(0, when + length, 0.06);
     const end = when + length + 1.3;
 
     const source = (buffer, to, offset, rate = 1) => {
@@ -80,7 +81,7 @@ export function createWhistle(graph, { world, consist, random, record }) {
     for (const [index, bell] of CHIME.entries()) {
       const bellGain = keep(graph.gain(0, out));
       bellGain.gain.setValueAtTime(0, when);
-      bellGain.gain.setTargetAtTime(bell.amp * 0.15, when + bell.late, 0.035);
+      bellGain.gain.setTargetAtTime(bell.amp * 0.11, when + bell.late, 0.02);
 
       // Pressure wavers: a slow random drift of a few cents, different for every bell.
       const waver = keep(graph.gain(3.5 + random() * 3));
@@ -91,10 +92,9 @@ export function createWhistle(graph, { world, consist, random, record }) {
         osc.setPeriodicWave(wave);
         osc.frequency.value = bell.f * (1 + side * (0.0016 + random() * 0.0013));
         const detune = osc.detune;
-        detune.setValueAtTime(-105 - index * 14 - random() * 25, when);
-        detune.setTargetAtTime(7, when + bell.late, 0.062 + index * 0.012);
-        detune.setTargetAtTime(0, when + 0.45, 0.35);
-        detune.setTargetAtTime(-62 - random() * 20, when + length - 0.02, 0.17);
+        detune.setValueAtTime(-40 - index * 6 - random() * 10, when);
+        detune.setTargetAtTime(0, when + bell.late, 0.03);
+        detune.setTargetAtTime(-25 - random() * 10, when + length - 0.02, 0.08);
         bend.connect(detune);
         tuned.push(detune);
         waver.connect(detune);
@@ -106,7 +106,7 @@ export function createWhistle(graph, { world, consist, random, record }) {
       }
 
       // Breath: noise ringing at the mouth of each pipe and its octave.
-      for (const [multiple, q, amount] of [[1, 26, 2.6], [2.01, 20, 1.5]]) {
+      for (const [multiple, q, amount] of [[1, 30, 0.9], [2.01, 24, 0.5]]) {
         const ring = keep(graph.filter('bandpass', bell.f * multiple, q));
         const amountGain = keep(graph.gain(amount, bellGain));
         ring.connect(amountGain);
@@ -114,13 +114,12 @@ export function createWhistle(graph, { world, consist, random, record }) {
       }
     }
 
-    // The rush of steam itself: a spit as the valve cracks open, hiss throughout, and a venting tail.
+    // The rush of air: a puff as the valve opens, a little hiss throughout, a short tail.
     const steam = keep(graph.gain(0, dry));
     steam.gain.setValueAtTime(0, when);
-    steam.gain.linearRampToValueAtTime(0.2 * force, when + 0.025);
-    steam.gain.setTargetAtTime(0.052 * force, when + 0.05, 0.1);
-    steam.gain.setTargetAtTime(0.075 * force, when + length - 0.03, 0.03);
-    steam.gain.setTargetAtTime(0, when + length + 0.12, 0.22);
+    steam.gain.linearRampToValueAtTime(0.08 * force, when + 0.02);
+    steam.gain.setTargetAtTime(0.018 * force, when + 0.04, 0.06);
+    steam.gain.setTargetAtTime(0, when + length + 0.04, 0.08);
     const hissLP = keep(graph.filter('lowpass', 6500, 0.7, steam));
     const hissHP = keep(graph.filter('highpass', 900, 0.7, hissLP));
     source(buffers.hiss, hissHP, random() * 5);

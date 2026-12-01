@@ -50,3 +50,12 @@ export const TREE_CELL = 50;
 export const MILE_QUARTER = 402.34;
 // Telegraph poles along the line. The trackside camera frames one, so it needs the same figure.
 export const POLE_SPACING = 46;
+
+// The 25 kV overhead line the Vande Bharat draws its power from (heights above the rail head).
+export const OHE = {
+  spacing: 48,          // metres between supports
+  mastD: 3.0,           // masts stand this far off the centre line (inside the viaduct parapets)
+  contact: 5.52,        // contact wire: the raised pantographs press up against it
+  messenger: 6.72,      // catenary wire at the supports
+  sag: 0.62,            // how far the catenary hangs at mid span
+};

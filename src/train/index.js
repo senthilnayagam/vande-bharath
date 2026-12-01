@@ -1,19 +1,15 @@
-// The train: builds the engine, tender and five coaches described by consist.js, then each frame places
-// them on the line, drives the wheels and rods, and runs the lamps, firebox and headlight.
+// The train: builds the Vande Bharat unit described by consist.js (a driving car at each end and five
+// chair cars), then each frame places it on the line, turns the wheels and runs the lamps and headlight.
 import * as THREE from 'three/webgpu';
-import {
-  CAMERA_COACH, LOCO_ANCHORS, DRIVER_RADIUS, BOGIE_WHEEL_RADIUS, TENDER_WHEEL_RADIUS, COACH_WHEEL_RADIUS,
-} from './consist.js';
+import { CAMERA_COACH, COACH_WHEEL_RADIUS } from './consist.js';
 import { createTrainTextures, COACH_NAMES } from './textures.js';
 import { createMaterials } from './materials.js';
-import { buildLoco } from './loco.js';
-import { buildCab, FIREMAN_PIVOT } from './cab.js';
-import { buildTender, TENDER_AXLES } from './tender.js';
+import { buildDrivingCar, buildVBCoachBody, buildPantograph } from './vb.js';
 import { buildCoach, buildCoachShadow } from './coach.js';
-import { buildSaloon } from './saloon.js';
+import { buildChairCar } from './chaircar.js';
 import { createWindowSpill } from './spill.js';
 import { createContactShadow } from './ground.js';
-import { occludeBody, occludeBoiler, occludeWheels, occludeBogie } from './occlusion.js';
+import { occludeBody, occludeWheels, occludeBogie } from './occlusion.js';
 import { smoothstep, clamp } from '../core/math.js';
 
 const LOD_NEAR = 34;                       // metres at which the furnished saloon is swapped in
@@ -41,7 +37,7 @@ export async function create(ctx) {
 
   const states = consist.vehicles.map((v) => ({ lamps: 0, skyOpen: 1, horizon: -1, seed: v.index * 1.37, nameRow: 0 }));
   consist.vehicles.forEach((v) => {
-    if (v.type === 'coach') states[v.index].nameRow = (v.index - 2) % COACH_NAMES.length * textures.decals.nameRowV;
+    if (v.type === 'coach') states[v.index].nameRow = (v.index - 1) % COACH_NAMES.length * textures.decals.nameRowV;
   });
   const groups = consist.vehicles.map((v) => {
     const group = new THREE.Group();
@@ -61,55 +57,38 @@ export async function create(ctx) {
     return mesh;
   }
 
-  // ---------------------------------------------------------------- engine
-  const loco = buildLoco(textures);
-  const { AY, CRANK, MAIN_ROD, DRIVERS, MAIN_AXLE, BOGIE, CONNECTING_X } = loco.constants;
-  occludeBoiler(occludeBody(loco.body, { deck: 1.6, endAt: 6.5 }));
-  occludeWheels(loco.driver, DRIVER_RADIUS);
-  occludeWheels(loco.driverMain, DRIVER_RADIUS);
-  occludeWheels(loco.bogie, BOGIE_WHEEL_RADIUS);
-  addMesh(0, loco.body, materials.paint, { name: 'loco-body' });
-  addMesh(0, loco.lamps, materials.lens, { name: 'loco-lamps', cast: false, receive: false });
-  // the footplate and its crew; the top half of the fireman is its own mesh, so that he can work
-  const cab = buildCab(textures);
-  addMesh(0, cab.body, materials.cab, { name: 'loco-cab' });
-  const fireman = addMesh(0, cab.fireman, materials.cab, { name: 'loco-fireman' });
-  const hips = new THREE.Vector3(...FIREMAN_PIVOT), swung = new THREE.Vector3();
-  const drivers = DRIVERS.map((z) => {
-    const mesh = addMesh(0, z === MAIN_AXLE ? loco.driverMain : loco.driver, materials.paint, { name: 'loco-driver' });
-    mesh.position.set(0, AY, z);
-    return mesh;
+  // ---------------------------------------------------------------- the two driving cars
+  const dtc = buildDrivingCar(textures);
+  occludeBody(dtc.body, { deck: 1.12, endAt: 10.9 });
+  const tailIndex = consist.vehicles.length - 1;
+  const glassMaterial = new THREE.MeshPhysicalNodeMaterial({
+    color: 0x0b1626, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.38,
+    depthWrite: false, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.03,
   });
-  const bogieWheels = BOGIE.map((z) => {
-    const mesh = addMesh(0, loco.bogie, materials.paint, { name: 'loco-bogie-wheels' });
-    mesh.position.set(0, BOGIE_WHEEL_RADIUS, z);
-    return mesh;
-  });
-  const rods = loco.rods.map((r) => {
-    const coupling = addMesh(0, r.coupling, materials.paint, { name: 'coupling-rod' });
-    const connecting = addMesh(0, r.connecting, materials.paint, { name: 'connecting-rod' });
-    connecting.position.x = r.s * CONNECTING_X;
-    const crosshead = addMesh(0, r.crosshead, materials.paint, { name: 'crosshead' });
-    for (const m of [coupling, connecting, crosshead]) m.frustumCulled = false;
-    return { phase: r.phase, coupling, connecting, crosshead };
-  });
-
-  // ---------------------------------------------------------------- tender
-  const tender = buildTender(textures);
-  occludeBody(tender.body, { deck: 1.42, endAt: 3.65 });
-  occludeWheels(tender.wheel, TENDER_WHEEL_RADIUS);
-  addMesh(1, tender.body, materials.paint, { name: 'tender-body' });
-  if (tender.lamps) addMesh(1, tender.lamps, materials.lens, { name: 'tender-lamps', cast: false });
-  const tenderWheels = new THREE.InstancedMesh(tender.wheel, materials.paint, TENDER_AXLES.length);
-  tenderWheels.name = 'tender-wheels';
-  tenderWheels.castShadow = tenderWheels.receiveShadow = true;
-  tenderWheels.renderOrder = -3;
-  tenderWheels.frustumCulled = false;
-  tenderWheels.userData = states[1];
-  groups[1].add(tenderWheels);
+  glassMaterial.name = 'vb-windscreen';
+  const headState = { lamps: 1 }, screenState = { lamps: 1 };
+  const tailState = { lamps: 0.6 };    // the tail lamps burn day and night
+  const darkState = { lamps: 0 };      // the lamps of the other end, unlit
+  for (const [index, turned] of [[0, false], [tailIndex, true]]) {
+    const meshes = [
+      addMesh(index, dtc.body, materials.paint, { name: 'dtc-body' }),
+      addMesh(index, dtc.cab, materials.paint, { name: 'dtc-cab', cast: false }),
+      addMesh(index, dtc.windscreen, glassMaterial, { name: 'dtc-windscreen', cast: false, receive: false, order: 2 }),
+      addMesh(index, dtc.screens, materials.lens, { name: 'dtc-screens', cast: false, receive: false }),
+      // both cars carry headlamps and tail lamps: whichever leads shows white, the other red
+      addMesh(index, dtc.headLamps, materials.lens, { name: 'dtc-head-lamps', cast: false, receive: false }),
+      addMesh(index, dtc.tailLamps, materials.lens, { name: 'dtc-tail-lamps', cast: false, receive: false }),
+    ];
+    meshes[3].userData = screenState;
+    meshes[4].userData = turned ? darkState : headState;
+    meshes[5].userData = turned ? tailState : darkState;
+    if (turned) for (const m of meshes) m.rotation.y = Math.PI;
+  }
+  const pantograph = buildPantograph();
 
   // ---------------------------------------------------------------- coaches
   const coach = buildCoach(textures);
+  coach.body = buildVBCoachBody(textures);
   occludeBody(coach.body, { deck: 1.2, endAt: 10.1 });
   occludeBogie(coach.bogie);
   occludeWheels(coach.wheelset, COACH_WHEEL_RADIUS);
@@ -121,6 +100,7 @@ export async function create(ctx) {
   let windowShadow = null, seatedShadow = null;
   for (const index of coaches) {
     addMesh(index, coach.body, materials.paint, { name: 'coach-body', cast: false });
+    if (index === 2 || index === 5) addMesh(index, pantograph, materials.paint, { name: 'pantograph' });
     const shadow = addMesh(index, index === CAMERA_COACH ? openShadow : solidShadow, materials.shadowOnly, { name: 'coach-shadow', receive: false, order: 5 });
     if (index === CAMERA_COACH) {
       windowShadow = shadow;
@@ -142,13 +122,8 @@ export async function create(ctx) {
       addMesh(index, allGlass, materials.mapped, { name: 'coach-glass', cast: false });
     }
   }
-  const last = coaches[coaches.length - 1];
-  addMesh(last, coach.tail.body, materials.paint, { name: 'tail-lamp-body' });
-  const tailLens = addMesh(last, coach.tail.lens, materials.lens, { name: 'tail-lamp-lens', cast: false, receive: false });
-  const tailState = { lamps: 0.35 };    // the tail lamp burns day and night
-  tailLens.userData = tailState;
 
-  const saloonMeshes = buildSaloon(ctx, textures, materials);
+  const saloonMeshes = buildChairCar(ctx, textures, materials);
   let furnitureShadow = null;
   for (const item of saloonMeshes) {
     const mesh = addMesh(CAMERA_COACH, item.geometry, item.material, { name: item.name, cast: item.cast, receive: item.receive ?? true, order: item.order ?? -4 });
@@ -171,8 +146,9 @@ export async function create(ctx) {
     scene.add(mesh);
     return mesh;
   };
-  const coachBogies = instanced(coach.bogie, coaches.length * 2, 'coach-bogies');
-  const coachWheels = instanced(coach.wheelset, coaches.length * 4, 'coach-wheelsets');
+  const riding = consist.vehicles.map((v) => v.index);   // every car of the unit rides on two bogies
+  const coachBogies = instanced(coach.bogie, riding.length * 2, 'coach-bogies');
+  const coachWheels = instanced(coach.wheelset, riding.length * 4, 'coach-wheelsets');
   const spill = createWindowSpill(ctx, coaches);
   scene.add(spill.mesh);
   const contact = createContactShadow(ctx);
@@ -190,10 +166,12 @@ export async function create(ctx) {
     groups[index].add(sprite);
     halos.push({ sprite, index, strength, facing });
   };
-  const [hx, hy, hz] = LOCO_ANCHORS.headlamp;
-  addHalo(0, [hx, hy, hz + 0.07], 1.7, [1.0, 0.56, 0.18], 2.1, 1);
-  for (const s of [1, -1]) addHalo(0, [s * 1.02, 1.455, 6.56], 0.55, [1.0, 0.5, 0.14], 0.9, 1);
-  addHalo(last, coach.tail.position, 0.62, [1.0, 0.05, 0.02], 1.3, -1);
+  const [hx, hy, hz] = dtc.anchors.headlamp;
+  addHalo(0, [hx, hy, hz + 0.07], 1.1, [1.0, 0.9, 0.75], 1.2, 1);
+  const [lx, ly, lz] = dtc.anchors.lowLamp;
+  for (const s of [1, -1]) addHalo(0, [s * lx, ly, lz + 0.05], 1.0, [1.0, 0.92, 0.8], 1.6, 1);
+  const [tx, ty, tz] = dtc.anchors.tailLamp;
+  for (const s of [1, -1]) addHalo(tailIndex, [s * tx, ty, -tz - 0.05], 0.55, [1.0, 0.05, 0.02], 1.3, -1);
 
   // a narrow, wholly feathered beam: a pool on the line ahead of the engine, not a lit apron of ballast
   const headlight = new THREE.SpotLight(0xffd29a, 0, 150, 0.45, 1.0, 1.75);
@@ -244,37 +222,11 @@ export async function create(ctx) {
 
   function animate(frame) {
     const s = frame.sFront;
-    // engine: wheels turn at ground speed, rods follow the exact crank geometry
-    const angle = s / DRIVER_RADIUS;
-    for (const w of drivers) w.rotation.x = angle % (Math.PI * 2);
-    const bogieAngle = (s / BOGIE_WHEEL_RADIUS) % (Math.PI * 2);
-    for (const w of bogieWheels) w.rotation.x = bogieAngle;
-    for (const r of rods) {
-      const a = angle + r.phase;
-      const py = -CRANK * Math.sin(a), pz = CRANK * Math.cos(a);
-      r.coupling.position.set(0, py, pz);
-      const reach = Math.sqrt(MAIN_ROD * MAIN_ROD - py * py);
-      r.connecting.position.set(r.connecting.position.x, AY + py, MAIN_AXLE + pz);
-      r.connecting.rotation.x = Math.asin(py / MAIN_ROD);
-      r.crosshead.position.set(0, AY, MAIN_AXLE + pz + reach);
-    }
-    // the fireman: a stroke of the shovel toward the hole every few seconds, otherwise only breathing
-    const stroke = frame.time % 4.6;
-    const swing = stroke < 1.7 ? Math.sin((stroke / 1.7) * Math.PI) ** 2 : 0;
-    fireman.rotation.set(0.11 * swing + 0.008 * Math.sin(frame.time * 1.9), -0.09 * swing, 0);
-    fireman.position.copy(hips).sub(swung.copy(hips).applyEuler(fireman.rotation));
-    // tender
-    const tenderAngle = (s / TENDER_WHEEL_RADIUS) % (Math.PI * 2);
-    TENDER_AXLES.forEach((z, k) => {
-      matrix.makeRotationX(tenderAngle + k * 1.9).setPosition(0, TENDER_WHEEL_RADIUS, z);
-      tenderWheels.setMatrixAt(k, matrix);
-    });
-    tenderWheels.instanceMatrix.needsUpdate = true;
     // coach bogies on the rails
     let bogie = 0, wheel = 0;
     const coachAngle = (s / COACH_WHEEL_RADIUS) % (Math.PI * 2);
     let horizon = 0, lamps = 0, open = 0;
-    for (const index of coaches) {
+    for (const index of riding) {
       const v = consist.vehicles[index];
       for (const pivot of [v.pivotFront, v.pivotRear]) {
         track.frameAt(s - v.front - pivot, frameOut);
@@ -290,12 +242,12 @@ export async function create(ctx) {
       }
       horizon += states[index].horizon; lamps += states[index].lamps; open += states[index].skyOpen;
     }
-    bogieState.horizon = horizon / coaches.length;
-    bogieState.lamps = lamps / coaches.length;
-    bogieState.skyOpen = open / coaches.length;
+    bogieState.horizon = horizon / riding.length;
+    bogieState.lamps = lamps / riding.length;
+    bogieState.skyOpen = open / riding.length;
     coachBogies.instanceMatrix.needsUpdate = true;
     coachWheels.instanceMatrix.needsUpdate = true;
-    const middle = consist.vehicles[CAMERA_COACH + 1].position;
+    const middle = consist.vehicles[Math.floor(consist.vehicles.length / 2)].position;
     coachBogies.boundingSphere.center.set(middle.x, middle.y, middle.z - frame.originZ);
     coachWheels.boundingSphere.center.copy(coachBogies.boundingSphere.center);
     spill.update(frame, states, groups);
@@ -306,10 +258,12 @@ export async function create(ctx) {
     materials.shared.fire.value = flicker(frame.time) * (0.55 + 0.45 * states[0].lamps);
     // the fire breathes on the exhaust beat too: a quick shiver on top of the slow wander
     materials.shared.hearth.value = flicker(frame.time) + 0.07 * Math.sin(frame.time * 31.7) * Math.sin(frame.time * 8.9 + 2.1);
-    tailState.lamps = Math.max(0.35, states[last].lamps);
+    tailState.lamps = Math.max(0.6, states[tailIndex].lamps);
+    headState.lamps = Math.max(0.55, states[0].lamps);
+    screenState.lamps = 0.4 + 0.6 * states[0].lamps;
     const engine = states[0];
     const lit = smoothstep(0.08, 0.75, engine.lamps);
-    consist.localToWorld(0, 0, LOCO_ANCHORS.headlamp[1], LOCO_ANCHORS.headlamp[2] + 0.12, point);
+    consist.localToWorld(0, 0, dtc.anchors.lowLamp[1], dtc.anchors.lowLamp[2] + 0.3, point);
     headlight.position.set(point.x, point.y, point.z - frame.originZ);
     consist.pointAlong(frame.sFront, -15, 0, -0.35, point);
     headlight.target.position.set(point.x, point.y, point.z - frame.originZ);
@@ -321,7 +275,7 @@ export async function create(ctx) {
       h.sprite.getWorldPosition(point);
       toCamera.copy(frame.camera.position).sub(point).normalize();
       const facing = smoothstep(-0.1, 0.8, toCamera.dot(v.forward) * h.facing);
-      const level = h.facing < 0 ? Math.max(0.12, states[h.index].lamps) : smoothstep(0.1, 0.9, states[h.index].lamps);
+      const level = h.facing < 0 ? Math.max(0.3, states[h.index].lamps) : Math.max(0.35, smoothstep(0.1, 0.9, states[h.index].lamps));
       h.sprite.userData.halo = h.strength * level * facing;
     }
   }

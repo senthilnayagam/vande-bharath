@@ -5,6 +5,7 @@
 // CPU on purpose: 8 layers x 512^2 takes about a quarter of a second once, behind the loading screen.
 import * as THREE from 'three/webgpu';
 import { mulberry32 } from '../core/rng.js';
+import { stationByName } from '../world/stations.js';
 
 export const SURF = { ASHLAR: 0, BRICK: 1, SLATE: 2, TILE: 3, BALLAST: 4, PAVING: 5, PLASTER: 6, TIMBER: 7 };
 /** Metres covered by one tile of each layer. */
@@ -420,40 +421,58 @@ export function createSignTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  // Indian Railways nameboards: black on chrome yellow, the state's script and Hindi above the English.
+  const SCRIPT_FONT = {
+    ta: '"Tamil Sangam MN", "Noto Sans Tamil", "Latha", sans-serif',
+    te: '"Telugu Sangam MN", "Noto Sans Telugu", "Gautami", sans-serif',
+    kn: '"Kannada Sangam MN", "Noto Sans Kannada", "Tunga", sans-serif',
+  };
+  const HINDI_FONT = '"Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Devanagari", "Mangal", sans-serif';
   function draw(name) {
     // a CPU canvas: its cost is small and steady, with no stall waiting on the busy GPU
     const c = canvas.getContext('2d', { willReadFrequently: true });
-    c.fillStyle = '#e9e1c8';
+    const st = stationByName(name);
+    c.fillStyle = '#f2c21b';
     c.fillRect(0, 0, 1024, 192);
-    c.strokeStyle = '#1f3a2c';
-    c.lineWidth = 14;
-    c.strokeRect(13, 13, 998, 166);
-    c.lineWidth = 3;
-    c.strokeRect(30, 30, 964, 132);
-    const text = name.toUpperCase();
-    // one measurement, then scale to fit: repeated font changes are surprisingly dear
-    const font = (size) => `700 ${size}px "Gill Sans MT", "Gill Sans", "Trebuchet MS", Georgia, sans-serif`;
-    c.font = font(100);
-    c.font = font(Math.max(40, Math.min(104, Math.floor((100 * 900) / c.measureText(text).width))));
-    c.fillStyle = '#1d2f25';
+    c.strokeStyle = '#111';
+    c.lineWidth = 12;
+    c.strokeRect(10, 10, 1004, 172);
+    c.fillStyle = '#111';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(text, 512, 101);
-    // years of rain: faint grime along the bottom and a couple of rust spots
-    const grime = c.createLinearGradient(0, 110, 0, 192);
+    const fit = (text, family, weight, size, width) => {
+      c.font = `${weight} ${size}px ${family}`;
+      const w = c.measureText(text).width;
+      if (w > width) c.font = `${weight} ${Math.floor((size * width) / w)}px ${family}`;
+    };
+    if (st) {
+      // top row: the state's script on the left, Hindi on the right
+      fit(st.local, SCRIPT_FONT[st.script], 600, 44, 450);
+      c.fillText(st.local, 270, 60);
+      fit(st.hi, HINDI_FONT, 600, 44, 450);
+      c.fillText(st.hi, 754, 60);
+      const en = st.en.toUpperCase();
+      fit(en, '"Helvetica Neue", Arial, sans-serif', 700, 74, 940);
+      c.fillText(en, 512, 132);
+    } else {
+      fit(name.toUpperCase(), '"Helvetica Neue", Arial, sans-serif', 700, 96, 940);
+      c.fillText(name.toUpperCase(), 512, 100);
+    }
+    // monsoon weather: faint grime along the bottom and a few rust spots
+    const grime = c.createLinearGradient(0, 120, 0, 192);
     grime.addColorStop(0, 'rgba(90,70,40,0)');
-    grime.addColorStop(1, 'rgba(90,70,40,0.3)');
+    grime.addColorStop(1, 'rgba(90,70,40,0.22)');
     c.fillStyle = grime;
-    c.fillRect(0, 110, 1024, 82);
+    c.fillRect(0, 120, 1024, 72);
     const rand = mulberry32(name.length * 977 + name.charCodeAt(0));
-    for (let i = 0; i < 26; i++) {
-      c.fillStyle = `rgba(120,62,24,${0.12 + rand() * 0.3})`;
+    for (let i = 0; i < 14; i++) {
+      c.fillStyle = `rgba(120,62,24,${0.1 + rand() * 0.25})`;
       c.beginPath();
-      c.arc(rand() * 1024, rand() < 0.5 ? rand() * 24 : 168 + rand() * 24, 1 + rand() * 5, 0, Math.PI * 2);
+      c.arc(rand() * 1024, rand() < 0.5 ? rand() * 20 : 172 + rand() * 20, 1 + rand() * 4, 0, Math.PI * 2);
       c.fill();
     }
     tex.needsUpdate = true;
   }
-  draw('Thorncombe Junction');   // primes the font cache behind the loading screen
+  draw('Arakkonam Jn.');   // primes the font cache behind the loading screen
   return { texture: tex, draw };
 }

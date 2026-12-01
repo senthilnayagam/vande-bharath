@@ -9,6 +9,7 @@ import {
   faceDirection, transformNormalToView, normalWorld, atan, If, toneMappingExposure, output, luminance,
 } from 'three/tsl';
 import { FIREHOLE, backheadZ } from './cab.js';
+import { COACH, SEAT_ROWS } from './consist.js';
 
 export function createMaterials(ctx, tex) {
   const { atmosphere, textures, g } = ctx;
@@ -29,6 +30,7 @@ export function createMaterials(ctx, tex) {
   const coachSeed = per('seed', 0);
 
   const WARM = vec3(1.0, 0.64, 0.31);
+  const LED = vec3(1.0, 0.9, 0.74);    // the chair car's ceiling lights: a warm-white LED
   const safe = (v) => select(abs(v).lessThan(1e-4), float(1e-4), v);
   const localCamera = () => modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
 
@@ -71,7 +73,9 @@ export function createMaterials(ctx, tex) {
 
     // Service dirt: brown ballast dust and oil thrown up low down, soot settling on top of engine and tender.
     const speck = noise(vec2(P.z.mul(2.9).add(P.x.mul(1.7)), P.y.mul(3.3).add(P.x.mul(0.9)))).b;
-    const roadDust = smoothstep(1.75, 0.35, P.y).mul(grime.r.mul(0.9).add(speck.mul(0.6))).mul(surf.y.mul(0.6).oneMinus()).clamp(0, 1);
+    // Modern stock (the Vande Bharat flags it with a tiny negative panel height) is washed: far less dirt.
+    const clean = step(panel.w, -0.0001).mul(step(-0.001, panel.w));
+    const roadDust = smoothstep(1.75, 0.35, P.y).mul(grime.r.mul(0.9).add(speck.mul(0.6))).mul(surf.y.mul(0.6).oneMinus()).mul(clean.mul(-0.8).add(1)).clamp(0, 1);
     const soot = smoothstep(2.9, 3.58, P.y).mul(smoothstep(0.22, 0.72, grime.g.add(speck.mul(0.4)))).mul(surf.y.mul(0.6).oneMinus());
     // oil and wet ash run down from every joint and filler and are never quite wiped off
     const where = smoothstep(0.42, 0.72, grime.r);
@@ -84,12 +88,12 @@ export function createMaterials(ctx, tex) {
     const busy = length(fwidth(normalWorld));
 
     const albedo = Fn(() => {
-      const c = base.mul(grime.g.sub(0.5).mul(0.42).add(streak.b.sub(0.5).mul(where.mul(0.15).add(0.06))).mul(surf.y.mul(0.85).oneMinus()).add(1)).toVar();
+      const c = base.mul(grime.g.sub(0.5).mul(0.42).add(streak.b.sub(0.5).mul(where.mul(0.15).add(0.06))).mul(surf.y.mul(0.85).oneMinus()).mul(clean.mul(-0.7).add(1)).add(1)).toVar();
       c.assign(mix(c, vec3(0.006, 0.006, 0.006), lining.y));
       // The engine's lining is quiet ochre paint; the coaches carry gold leaf.
       c.assign(mix(c, mix(vec3(0.24, 0.12, 0.027), vec3(0.72, 0.36, 0.055), coachLining), lining.x));
       c.assign(mix(c, decal.rgb, mark));
-      c.assign(mix(c, vec3(0.0055, 0.0042, 0.0028), oil.mul(0.36)));
+      c.assign(mix(c, vec3(0.0055, 0.0042, 0.0028), oil.mul(0.36).mul(clean.oneMinus())));
       c.assign(mix(c, vec3(0.05, 0.033, 0.019), roadDust.mul(0.58)));
       c.assign(mix(c, vec3(0.0052, 0.005, 0.0048), soot.mul(0.66).mul(coachLining.oneMinus())));
       return c.mul(occluded);
@@ -367,47 +371,26 @@ export function createMaterials(ctx, tex) {
     const q = p.add(dir.mul(t)).toVar();
     const zr = q.z.sub(bayOf(q.z));
     const soft = t.mul(0.0055).add(0.004).toVar();     // the penumbra widens with the distance from the frame
-    const pane = roundBox(vec2(zr, q.y.sub(2.378)), vec2(0.748, 0.336), 0.1);
-    const toplights = roundBox(vec2(abs(zr).sub(0.375), q.y.sub(2.872)), vec2(0.316, 0.072), 0.052);
-    const open = smoothstep(soft, soft.negate(), min(pane, toplights)).mul(step(abs(q.z), 7.1)).toVar();
-    // the glazing bar down the middle of each window
-    const bar = smoothstep(soft.negate(), soft, abs(zr).sub(0.03));
-    open.mulAssign(max(bar, step(2.75, q.y)));
+    // the Vande Bharat's wide fixed panes: one rounded opening per bay, no bars, the blinds rolled up
+    const pane = roundBox(vec2(zr, q.y.sub(2.51)), vec2(0.75, 0.47), 0.1);
+    const open = smoothstep(soft, soft.negate(), pane).mul(step(abs(q.z), 7.1)).toVar();
     // Most surfaces never see a window along this ray, so the rest is only worked out for those that do.
     If(open.greaterThan(0.001), () => {
-      // curtains and pelmet hang just inside the glass
-      const tc = float(1.25).sub(out).div(sx).toVar();
-      const c = p.add(dir.mul(tc)).toVar();
-      const cz = c.z.sub(bayOf(c.z)).toVar();
-      const upper = clamp(c.y.sub(2.36).div(0.62), 1e-4, 1);
-      const lower = clamp(float(2.36).sub(c.y).div(0.3), 1e-4, 1);
-      const drape = select(c.y.greaterThan(2.36), pow(upper, 1.6).mul(0.17), pow(lower, 0.8).mul(0.082)).add(0.062);
-      const between = smoothstep(soft.negate(), soft, float(0.79).sub(drape).sub(abs(cz)));
-      const hem = float(2.985).sub(abs(sin(cz.add(0.81).div(1.62).mul(Math.PI * 3))).mul(0.062));
-      const underPelmet = smoothstep(soft, soft.negate(), c.y.sub(hem));
-      open.mulAssign(select(tc.greaterThan(0.04), between.mul(underPelmet), float(1)));
-
-      // The furniture, from the same ray. Chair backs stand in pairs half way between the windows, and the
-      // ray can cross two such pairs before it reaches the glass; the table tops shade the floor under them.
+      // The seat backs, row by row: the ray can cross a couple of them before it reaches the glass.
       const ahead = select(dir.z.greaterThanEqual(0), float(1), float(-1)).toVar();
       const dz = ahead.mul(max(abs(dir.z), 0.05)).toVar();
-      const cell = floor(p.z.sub(1.05).div(2.1)).add(max(ahead, 0)).toVar();
+      const c0 = float(SEAT_ROWS[0] - 0.27), pitch = float(COACH.seatPitch);
+      const cell = floor(p.z.sub(c0).div(pitch)).add(max(ahead, 0)).toVar();
       const behindBack = (k) => {
-        const zp = cell.add(ahead.mul(k)).mul(2.1).add(1.05);
+        const n = cell.add(ahead.mul(k));
+        const zp = n.mul(pitch).add(c0);
         const tp = zp.sub(p.z).div(dz);
         const h = p.add(dir.mul(tp));
-        const ax = abs(h.x).sub(0.86);
-        const top = float(2.4).sub(ax.mul(ax).mul(0.85));
-        const edge = roundBox(vec2(ax, h.y.sub(top.add(1.28).mul(0.5))), vec2(0.315, top.sub(1.28).mul(0.5)), 0.085);
-        const blur = tp.mul(0.006).add(0.006);
-        return smoothstep(blur, blur.negate(), edge).mul(step(0.16, tp)).mul(step(tp, t)).mul(step(abs(zp), 7.4));
+        const inBlock = step(COACH.threeBlock[0] + 0.02, h.x).mul(step(h.x, COACH.threeBlock[1] - 0.02)).add(step(COACH.twoBlock[0] + 0.02, h.x).mul(step(h.x, COACH.twoBlock[1] - 0.02)));
+        const inHeight = smoothstep(COACH.floorY + 0.38, COACH.floorY + 0.42, h.y).mul(smoothstep(COACH.floorY + 1.42, COACH.floorY + 1.36, h.y));
+        return inBlock.mul(inHeight).mul(step(0.08, tp)).mul(step(tp, t)).mul(step(0, n)).mul(step(n, COACH.seatRows - 1));
       };
-      open.mulAssign(behindBack(0).oneMinus().mul(behindBack(1).oneMinus()));
-      const tt = float(1.975).sub(p.y).div(max(dir.y, 0.05)).toVar();
-      const under = p.add(dir.mul(tt));
-      const slabEdge = roundBox(vec2(abs(under.x).sub(0.89), under.z.sub(bayOf(under.z))), vec2(0.42, 0.29), 0.09);
-      const shaded = smoothstep(0.012, -0.012, slabEdge).mul(step(0.02, tt)).mul(step(tt, t));
-      open.mulAssign(shaded.oneMinus());
+      open.mulAssign(behindBack(0).oneMinus().mul(behindBack(1).oneMinus()).mul(behindBack(2).oneMinus()));
     });
     return open;
   });
@@ -432,10 +415,10 @@ export function createMaterials(ctx, tex) {
     const onSide = step(tx, t.add(1e-3));
     const onCeil = step(ty, t.add(1e-3)).mul(step(0, ry));
     const onFloor = step(ty, t.add(1e-3)).mul(step(ry, 0));
-    const wall = vec3(0.17, 0.05, 0.024).mul(ambient);
+    const wall = vec3(0.42, 0.42, 0.41).mul(ambient);
     const out = mix(wall, glassSky, pane.mul(onSide)).toVar();
-    out.assign(mix(out, vec3(0.8, 0.66, 0.48).mul(ambient).mul(1.5), onCeil));
-    out.assign(mix(out, vec3(0.06, 0.018, 0.012).mul(ambient), onFloor));
+    out.assign(mix(out, vec3(0.75, 0.75, 0.73).mul(ambient).mul(1.5), onCeil));
+    out.assign(mix(out, vec3(0.07, 0.075, 0.085).mul(ambient), onFloor));
     // The lamps themselves, as soft discs.
     const lampDisc = (at, radius) => {
       const w = at.sub(p);
@@ -448,9 +431,10 @@ export function createMaterials(ctx, tex) {
     };
     const bay = clamp(floor(h.z.div(2.1).add(0.5)), -3, 3).mul(2.1);
     const tableLamp = lampDisc(vec3(sign(rx).mul(1.14), 2.34, bay), 0.085);
-    const domeZ = clamp(floor(h.z.sub(1.05).div(2.1).add(0.5)), -4, 3).mul(2.1).add(1.05);
-    const dome = lampDisc(vec3(0, 3.66, domeZ), 0.12);
-    out.addAssign(WARM.mul(tableLamp.mul(tableDiscs).add(dome.mul(0.8))).mul(level.mul(4.2).add(0.35)));
+    // the LED light lines along the ceiling, seen as a run of soft patches
+    const stripZ = clamp(h.z, -7.3, 7.3);
+    const strip = lampDisc(vec3(sign(rx).mul(0.62), 3.68, stripZ), 0.1);
+    out.addAssign(LED.mul(tableLamp.mul(tableDiscs).add(strip.mul(0.5))).mul(level.mul(3.0).add(0.4)));
     return out;
   });
 
@@ -469,97 +453,66 @@ export function createMaterials(ctx, tex) {
       const tf = side.mul(-1.31).sub(P.x).div(Dx);
       const tFar = select(tf.greaterThan(0), tf, float(40)).toVar();
       const tFloor = select(Dy.lessThan(0), float(1.28).sub(P.y).div(Dy), float(40)).toVar();
-      const tCeil = select(Dy.greaterThan(0), float(3.6).sub(P.y).div(Dy), float(40)).toVar();
-      // Pairs of high-backed armchairs stand between the bays.
-      const first = floor(P.z.sub(1.05).div(2.1)).mul(2.1).add(1.05);
-      const zNext = select(Dz.greaterThan(0), first.add(2.1), first).toVar();
-      const chair = (zp) => {
-        const t = zp.sub(P.z).div(Dz);
-        const h = P.add(D.mul(t));
-        const ax = abs(h.x);
-        const top = cos(ax.sub(0.86).mul(4.6)).mul(0.1).add(2.31);
-        const inside = ax.greaterThan(0.5).and(ax.lessThan(1.23)).and(h.y.lessThan(top)).and(t.greaterThan(0)).and(abs(zp).lessThan(7.4));
-        return select(inside, t, float(40));
-      };
-      const tChair = min(chair(zNext), chair(zNext.add(sign(Dz).mul(2.1)))).toVar();
+      const tCeil = select(Dy.greaterThan(0), float(3.66).sub(P.y).div(Dy), float(40)).toVar();
       const te = sign(Dz).mul(7.55).sub(P.z).div(Dz);
       const tEnd = select(te.greaterThan(0), te, float(40)).toVar();
-      // The armchairs seen side on: their silhouettes repeat bay by bay in two upright planes.
-      const profileAt = (plane) => {
-        const tp = float(plane).mul(side).sub(P.x).div(Dx).toVar();
-        const h = P.add(D.mul(tp)).toVar();
-        const a = abs(h.z.sub(floor(h.z.div(2.1).add(0.5)).mul(2.1))).toVar();
-        const arm = smoothstep(0.475, 0.56, a).mul(0.1).add(1.84);
-        const back = smoothstep(0.75, 0.99, a).pow(0.6).mul(0.46).add(1.93);
-        const top = max(arm, back.mul(step(0.752, a))).toVar();
-        const inside = a.greaterThan(0.475).and(a.lessThan(1.052)).and(h.y.lessThan(top)).and(h.y.greaterThan(1.3))
-          .and(tp.greaterThan(0)).and(abs(h.z).lessThan(7.45));
-        const under = top.sub(h.y);
-        const piping = under.lessThan(0.017).or(abs(h.y.sub(1.9)).lessThan(0.007).and(a.lessThan(0.8)));
-        const lace = a.greaterThan(0.955).and(under.lessThan(0.15));
-        const stuffed = smoothstep(0.0, 0.09, under).mul(0.4).add(0.68).mul(smoothstep(1.4, 2.35, h.y).mul(0.55).add(0.55));
-        const body = select(h.y.lessThan(1.42), vec3(0.05, 0.016, 0.008), vec3(0.25, 0.012, 0.028).mul(stuffed));
-        const colourHere = select(lace, vec3(0.74, 0.68, 0.54), select(piping, vec3(0.4, 0.22, 0.045), body));
-        return { t: select(inside, tp, float(40)), colour: colourHere };
+      // The rows of reclining seats: each one an upright plane across both blocks, cushion to headrest.
+      const c0 = float(SEAT_ROWS[0] - 0.3), pitch = float(COACH.seatPitch);
+      const row0 = floor(P.z.sub(c0).div(pitch)).add(select(Dz.greaterThan(0), float(1), float(0))).toVar();
+      const seatAt = (k) => {
+        const n = row0.add(sign(Dz).mul(k));
+        const zp = n.mul(pitch).add(c0);
+        const ts = zp.sub(P.z).div(Dz);
+        const h = P.add(D.mul(ts));
+        const inBlock = h.x.greaterThan(COACH.threeBlock[0]).and(h.x.lessThan(COACH.threeBlock[1])).or(h.x.greaterThan(COACH.twoBlock[0]).and(h.x.lessThan(COACH.twoBlock[1])));
+        const ok = inBlock.and(h.y.lessThan(COACH.floorY + 1.4)).and(h.y.greaterThan(COACH.floorY + 0.36))
+          .and(ts.greaterThan(0)).and(n.greaterThanEqual(0)).and(n.lessThanEqual(COACH.seatRows - 1));
+        return select(ok, ts, float(40));
       };
-      const nearSide = profileAt(1.19), farSide = profileAt(-0.52);
-      const tSolid = min(nearSide.t, farSide.t).toVar();
-
-      const t = min(min(min(tFar, tFloor), min(min(tCeil, tEnd), tChair)), tSolid).toVar();
+      const tSeat = min(seatAt(0), min(seatAt(1), seatAt(2))).toVar();
+      const t = min(min(min(tFar, tFloor), min(tCeil, tEnd)), tSeat).toVar();
       const H = P.add(D.mul(t)).toVar();
 
       // The window id is rounded first: interpolation leaves it a hair uneven across the pane, and the hash
       // magnifies that into a different "random" number on every pixel (speckled windows).
       const rnd = fract(sin(floor(info.z.add(0.5)).mul(12.9898).add(coachSeed.mul(78.233))).mul(43758.5453)).toVar();
       const rnd2 = fract(rnd.mul(61.7)).toVar();
-      const dim = select(rnd.lessThan(0.15), float(0.42), rnd2.mul(0.4).add(0.88));
+      const dim = select(rnd.lessThan(0.1), float(0.6), rnd2.mul(0.25).add(0.9));
       const lampLight = lamps.mul(dim).toVar();
-      // By day a saloon is far darker than the country outside, so the panes read mostly as glass.
-      const day = U.mid.mul(0.5).add(U.horizonSun.mul(0.28)).add(U.horizonAway.mul(0.28)).mul(0.27).mul(skyOpen).toVar();
-      const heightFall = smoothstep(1.4, 3.4, H.y).mul(0.7).add(0.45);
-      const lampAway = vec3(abs(H.x).sub(1.14), H.y.sub(2.36), H.z.sub(floor(H.z.div(2.1).add(0.5)).mul(2.1)));
-      const pool = float(1).div(dot(lampAway, lampAway).mul(2.4).add(0.62));
-      const light = day.mul(smoothstep(1.35, 2.7, H.y).mul(0.55).add(0.55))
-        .add(vec3(1.0, 0.78, 0.45).mul(lampLight).mul(heightFall).mul(pool.mul(0.78).add(0.74))).toVar();
+      // By day the car is darker than the country outside, so the panes read mostly as glass.
+      const day = U.mid.mul(0.5).add(U.horizonSun.mul(0.28)).add(U.horizonAway.mul(0.28)).mul(0.3).mul(skyOpen).toVar();
+      const light = day.mul(smoothstep(1.35, 2.7, H.y).mul(0.5).add(0.6))
+        .add(LED.mul(lampLight).mul(smoothstep(1.3, 3.6, H.y).mul(0.6).add(0.55))).toVar();
 
-      // far wall with its own windows onto the other side of the line
+      // far wall: light grey panels with their own windows onto the other side of the line
       const zr = H.z.sub(floor(H.z.div(2.1).add(0.5)).mul(2.1));
       const farPane = H.y.greaterThan(2.06).and(H.y.lessThan(2.96)).and(abs(zr).lessThan(0.73)).and(abs(H.z).lessThan(7.1));
-      const across = abs(zr).sub(1.05);
-      const inlaid = H.y.greaterThan(2.04).and(H.y.lessThan(2.8)).and(abs(across).lessThan(0.125));
-      const [iu0, iv0, iu1, iv1] = tex.inlay.rects.pillar;
-      const marquetry = texture(tex.inlay.texture, vec2(
-        mix(float(iu0), float(iu1), clamp(across.mul(sign(zr)).div(0.25).add(0.5), 0, 1)),
-        mix(float(iv0), float(iv1), clamp(H.y.sub(2.04).div(0.76), 0, 1)))).level(1.5).rgb;
-      const grainHere = texture(tex.wood, vec2(H.z.div(1.25), H.y.div(1.25))).level(1.5).rgb;
-      const picture = H.y.greaterThan(2.82).and(H.y.lessThan(2.835)).or(H.y.greaterThan(3.3));
-      const farWall = select(picture, vec3(0.42, 0.24, 0.06), select(inlaid, marquetry, grainHere.mul(1.25))).mul(light);
       const ridge = noise(vec2(H.z.mul(0.011).add(D.z.mul(0.4)), 0.43)).r.mul(0.07).sub(0.012);
       const skyBeyond = mix(mix(U.horizonAway, U.horizonSun, step(0, side.negate())), U.mid, smoothstep(0.0, 0.32, D.y));
       const landBeyond = mix(U.fogAway.mul(0.34), U.groundBounce.mul(0.75), smoothstep(-0.02, -0.2, D.y));
-      const beyond = mix(landBeyond, skyBeyond, smoothstep(ridge.sub(0.006), ridge.add(0.006), D.y)).mul(skyOpen).mul(0.52);
-      const drapeFar = abs(zr).greaterThan(smoothstep(2.1, 2.9, H.y).mul(-0.1).add(0.66));
-      const pelmetFar = H.y.greaterThan(2.88);
-      const farDressed = select(pelmetFar, vec3(0.2, 0.008, 0.022).mul(light), select(drapeFar, vec3(0.34, 0.17, 0.03).mul(light), beyond));
-      const ghost = smoothstep(0.13, 0.02, length(vec2(abs(zr).sub(0.34).mul(1.1), H.y.sub(2.34))))
-        .add(smoothstep(0.016, 0.0, abs(H.y.sub(2.83))).mul(0.5));
-      const farColour = select(farPane, farDressed.add(WARM.mul(ghost).mul(lampLight).mul(0.08)), farWall);
-      const antimacassar = H.y.greaterThan(2.14).and(abs(abs(H.x).sub(0.86)).lessThan(0.17));
-      const chairEdge = cos(abs(H.x).sub(0.86).mul(4.6)).mul(0.1).add(2.31).sub(H.y);
-      const piping = chairEdge.lessThan(0.022).or(abs(abs(abs(H.x).sub(0.86)).sub(0.29)).lessThan(0.009));
-      const tuft = sin(H.x.mul(52).add(H.y.mul(40))).mul(sin(H.x.mul(52).sub(H.y.mul(40)))).mul(0.16).add(0.94);
-      const velvet = select(piping, vec3(0.38, 0.2, 0.04), vec3(0.23, 0.011, 0.026).mul(tuft).mul(smoothstep(1.4, 2.3, H.y).mul(0.6).add(0.5)));
-      const chairColour = select(antimacassar, vec3(0.74, 0.68, 0.54), velvet).mul(light);
+      const beyond = mix(landBeyond, skyBeyond, smoothstep(ridge.sub(0.006), ridge.add(0.006), D.y)).mul(skyOpen).mul(0.55);
+      const gasket = abs(zr).greaterThan(0.71).or(H.y.lessThan(2.08)).or(H.y.greaterThan(2.94));
+      const farWall = select(H.y.lessThan(1.42), vec3(0.2, 0.21, 0.23), vec3(0.42, 0.42, 0.41)).mul(light);
+      const farColour = select(farPane, select(gasket, vec3(0.03, 0.03, 0.035).mul(light), beyond), farWall);
+
+      // a seat: the blue moquette seen from in front, the grey shell from behind; the headrest a shade lighter
+      const fromFront = Dz.lessThan(0);
+      const headrest = H.y.greaterThan(COACH.floorY + 1.18);
+      const moquette = select(headrest, vec3(0.05, 0.085, 0.24), vec3(0.03, 0.06, 0.19))
+        .mul(smoothstep(COACH.floorY + 0.4, COACH.floorY + 1.3, H.y).mul(0.4).add(0.7));
+      const shell = select(H.y.greaterThan(COACH.floorY + 0.98).and(H.y.lessThan(COACH.floorY + 1.2)), vec3(0.09, 0.095, 0.1), vec3(0.16, 0.17, 0.18));
+      // the gaps between seats in a block
+      const blockX = select(H.x.lessThan(0.2), H.x.sub(COACH.threeBlock[0]), H.x.sub(COACH.twoBlock[0]));
+      const fx = fract(blockX.div(COACH.seatWidth));
+      const seam = smoothstep(0.025, 0.006, min(fx, fx.oneMinus()).mul(COACH.seatWidth));
+      const seatColour = select(fromFront, moquette, shell).mul(seam.mul(-0.6).add(1)).mul(light);
 
       const out = farColour.toVar();
-      out.assign(select(tEnd.lessThanEqual(t), vec3(0.17, 0.05, 0.02).mul(light), out));
-      out.assign(select(tChair.lessThanEqual(t), chairColour, out));
-      out.assign(select(farSide.t.lessThanEqual(t), farSide.colour.mul(light), out));
-      out.assign(select(nearSide.t.lessThanEqual(t), nearSide.colour.mul(light.mul(1.12)), out));
-      out.assign(select(tFloor.lessThanEqual(t), vec3(0.06, 0.014, 0.012).mul(light), out));
-      const domeZ = floor(H.z.sub(1.05).div(2.1).add(0.5)).mul(2.1).add(1.05);
-      const dome = smoothstep(0.24, 0.08, length(vec2(H.x, H.z.sub(domeZ))));
-      const ceiling = vec3(0.78, 0.64, 0.45).mul(light).mul(1.55).add(WARM.mul(dome).mul(lampLight.mul(2.6).add(0.1)));
+      out.assign(select(tEnd.lessThanEqual(t), vec3(0.4, 0.4, 0.39).mul(light), out));
+      out.assign(select(tSeat.lessThanEqual(t), seatColour, out));
+      out.assign(select(tFloor.lessThanEqual(t), vec3(0.08, 0.085, 0.095).mul(light), out));
+      const ledLine = smoothstep(0.09, 0.05, abs(abs(H.x).sub(0.62)));
+      const ceiling = vec3(0.74, 0.74, 0.72).mul(light).mul(1.4).add(LED.mul(ledLine).mul(lampLight.mul(2.2).add(0.25)));
       out.assign(select(tCeil.lessThanEqual(t), ceiling, out));
 
       const sunLocal = normalize(modelWorldMatrixInverse.mul(vec4(U.sunDir, 0)).xyz);
@@ -573,117 +526,29 @@ export function createMaterials(ctx, tex) {
       const sunPower = U.sunColor.mul(U.sunIntensity).mul(U.sunVisible).mul(ctx.horizonVisibility(horizon, atmosphere)).mul(skyOpen);
       out.mulAssign(sunPower.mul(sunIn).mul(select(outlook, float(0), float(0.12))).add(1));
 
-      // tables laid with white cloths
-      const tTable = float(2.0).sub(P.y).div(Dy).toVar();
-      const onTable = P.add(D.mul(tTable));
-      const tableMask = step(0, tTable).mul(step(tTable, t)).mul(step(abs(onTable.z.sub(winZ)), 0.29))
-        .mul(step(0.5, abs(onTable.x))).mul(step(abs(onTable.x), 1.31)).mul(step(Dy, 0));
-      out.assign(mix(out, vec3(0.82, 0.76, 0.62).mul(light.mul(1.55).add(sunPower.mul(max(sunLocal.y, 0)).mul(0.1))), tableMask));
-      // the cloth hanging over the aisle end
-      const tApron = side.mul(0.5).sub(P.x).div(Dx);
-      const apron = P.add(D.mul(tApron));
-      const apronMask = step(0, tApron).mul(step(tApron, t)).mul(step(abs(apron.z.sub(winZ)), 0.29)).mul(step(1.82, apron.y)).mul(step(apron.y, 2.0));
-      out.assign(mix(out, vec3(0.8, 0.74, 0.6).mul(light), apronMask));
+      // the luggage racks along each side, with their aluminium edge
+      const tRack = float(3.05).sub(P.y).div(Dy);
+      const rack = P.add(D.mul(tRack));
+      const rackMask = step(0, tRack).mul(step(tRack, t)).mul(step(0.95, abs(rack.x))).mul(step(abs(rack.x), 1.31)).mul(step(abs(rack.z), 7.5));
+      const lip = smoothstep(0.03, 0.0, abs(abs(rack.x).sub(0.965)));
+      out.assign(mix(out, mix(vec3(0.42, 0.42, 0.41), vec3(0.7, 0.71, 0.72), lip).mul(light.mul(0.85).add(0.02)), rackMask));
 
-      const tFarCloth = side.mul(-0.5).sub(P.x).div(Dx);
-      const farCloth = P.add(D.mul(tFarCloth));
-      const farClothMask = step(0, tFarCloth).mul(step(tFarCloth, t.add(0.01))).mul(step(abs(farCloth.z.sub(floor(farCloth.z.div(2.1).add(0.5)).mul(2.1))), 0.29))
-        .mul(step(1.8, farCloth.y)).mul(step(farCloth.y, 2.01)).mul(step(abs(farCloth.z), 6.6));
-      out.assign(mix(out, vec3(0.78, 0.72, 0.58).mul(light), farClothMask));
-
-      // table lamps: pleated shade, brass stem and the pool of light round them
-      const lamp = (x, zAt) => {
-        const tl = float(x).mul(side).sub(P.x).div(Dx);
-        const h = P.add(D.mul(tl));
-        const dz = h.z.sub(zAt), dy = h.y.sub(2.32);
-        const seen = step(0, tl).mul(step(tl, t.add(0.02)));
-        const half = mix(float(0.112), float(0.054), clamp(dy.add(0.07).div(0.14), 0, 1));
-        const shadeMask = smoothstep(0.006, -0.006, abs(dz).sub(half)).mul(smoothstep(0.006, -0.006, abs(dy).sub(0.07))).mul(seen);
-        const stem = max(step(abs(dz), 0.011).mul(step(dy, -0.07)).mul(step(-0.31, dy)),
-          step(abs(dz), 0.07).mul(step(dy, -0.29)).mul(step(-0.318, dy))).mul(seen);
-        const pleat = sin(dz.div(half).mul(17)).mul(0.09).add(1);
-        const silk = vec3(1.0, 0.62, 0.27).mul(lampLight.mul(1.45).add(0.13)).mul(pleat).mul(float(1.18).sub(dy.mul(3.2)));
-        const halo = exp(length(vec2(dz, dy.add(0.05))).mul(-9)).mul(seen).mul(lampLight).mul(0.24);
-        out.assign(mix(out, vec3(0.5, 0.3, 0.09).mul(light.mul(1.4).add(0.05)), stem));
-        out.addAssign(WARM.mul(halo));
-        out.assign(mix(out, silk, shadeMask));
-      };
-      lamp(-1.14, winZ);
-      lamp(1.14, winZ.add(sign(Dz).mul(2.1)));
-      lamp(1.14, winZ);
-
-      // a few travellers, seated with their backs to the partitions
-      const seatZ = winZ.add(select(rnd2.greaterThan(0.5), float(0.62), float(-0.62)));
+      // a few travellers: heads over the seat tops
+      const seatZ = winZ.add(select(rnd2.greaterThan(0.5), float(0.45), float(-0.5)));
       const ts = seatZ.sub(P.z).div(Dz);
       const hs = P.add(D.mul(ts));
-      const sx = abs(hs.x).sub(0.84);
-      const head = length(vec2(sx.div(0.085), hs.y.sub(2.33).div(0.108)));
-      const body = length(vec2(sx.div(0.21), hs.y.sub(1.98).div(0.25)));
-      const person = max(smoothstep(1.06, 0.94, head), smoothstep(1.06, 0.94, body))
-        .mul(step(0, ts)).mul(step(ts, t)).mul(step(0.62, rnd)).mul(step(0, hs.x.mul(side)));
-      const face = smoothstep(1.06, 0.94, head);
-      const hair = step(2.375, hs.y).mul(face);
-      const skin = vec3(0.34, 0.17, 0.095).mul(smoothstep(-0.06, 0.07, sx).mul(0.5).add(0.6));
-      const coat = mix(vec3(0.028, 0.03, 0.045), vec3(0.075, 0.045, 0.022), step(0.8, rnd));
-      const collar = step(abs(sx), mix(float(0.0), float(0.045), clamp(hs.y.sub(2.08).div(0.14), 0, 1))).mul(step(hs.y, 2.22));
-      const figure = mix(mix(mix(coat, vec3(0.5, 0.46, 0.36), collar), skin, face), vec3(0.045, 0.022, 0.01), hair);
+      const hx = select(hs.x.greaterThan(0.2), abs(hs.x.sub(1.07)), abs(hs.x.add(1.07)));
+      const head = length(vec2(hx.div(0.085), hs.y.sub(COACH.floorY + 1.22).div(0.11)));
+      const person = smoothstep(1.06, 0.94, head).mul(step(0, ts)).mul(step(ts, t.add(0.4))).mul(step(0.45, rnd));
+      const hair = step(COACH.floorY + 1.25, hs.y);
+      const figure = mix(vec3(0.3, 0.15, 0.08), vec3(0.02, 0.016, 0.012), hair.mul(select(Dz.lessThan(0), float(0.4), float(1))));
       out.assign(mix(out, figure.mul(light.mul(0.95).add(0.02)), person));
 
-      // the brass luggage rack along each side
-      const tRack = float(3.1).sub(P.y).div(Dy);
-      const rack = P.add(D.mul(tRack));
-      const bars = smoothstep(0.55, 0.9, abs(fract(rack.z.div(0.115)).sub(0.5)).mul(2));
-      const rails = step(abs(abs(rack.x).sub(1.045)), 0.016).add(step(abs(abs(rack.x).sub(1.17)), 0.012));
-      const rackMask = clamp(rails.add(bars.mul(0.75)), 0, 1).mul(step(0, tRack)).mul(step(tRack, t))
-        .mul(step(1.03, abs(rack.x))).mul(step(abs(rack.x), 1.31)).mul(step(abs(rack.z), 7.45));
-      out.assign(mix(out, vec3(0.5, 0.3, 0.07).mul(light.mul(0.9).add(0.02)), rackMask));
-
-      // curtains tied back just inside the pane
-      const tc = side.mul(1.285).sub(P.x).div(Dx);
-      const hc = P.add(D.mul(tc));
-      const cz = hc.z.sub(winZ);
-      const drop = select(hc.y.greaterThan(2.34),
-        mix(float(0.065), float(0.27), smoothstep(2.34, 2.96, hc.y)),
-        mix(float(0.065), float(0.16), smoothstep(2.34, 2.04, hc.y)));
-      const pelmet = step(sin(cz.add(0.81).mul(5.82)).abs().mul(-0.06).add(2.975), hc.y);
-      const inCar = step(0, tc).mul(step(2.0, hc.y)).mul(step(abs(cz), 0.83));
-      const cloth = step(float(0.755).sub(drop), abs(cz)).mul(inCar);
-      const swag = pelmet.mul(inCar);
-      const folds = sin(cz.mul(88).add(hc.y.mul(4))).mul(0.28).add(0.76);
-      const curtain = vec3(0.45, 0.29, 0.095).mul(folds).mul(day.mul(1.5).add(WARM.mul(lampLight).mul(0.8)));
-      out.assign(mix(out, curtain, cloth));
-      out.assign(mix(out, vec3(0.24, 0.009, 0.024).mul(day.mul(1.2).add(WARM.mul(lampLight).mul(0.8))).mul(folds), swag));
-
-      // After dark every saloon pane glows a pale warm yellow: some behind part-drawn blinds, some dimmer.
+      // After dark every pane glows a clean, slightly warm white.
       const lit = smoothstep(0.3, 0.95, lamps).toVar();
-      const wz = P.z.sub(winZ);
-      const blindEdge = mix(float(3.05), float(2.62), step(0.64, rnd2).mul(rnd2.sub(0.64).mul(2.2).add(0.2)));
-      const blind = smoothstep(-0.006, 0.006, P.y.sub(blindEdge));
       const high = smoothstep(2.02, 2.95, P.y);
-      const paneGlow = vec3(1.0, 0.76, 0.4).mul(dim.mul(dim)).mul(high.mul(0.24).add(0.3))
-        .mul(mix(float(1), vec3(1.2, 1.02, 0.76), blind));
-      // sash rail, centre bar and blind lath stay dark against the light
-      const sashBars = max(smoothstep(0.019, 0.012, abs(wz)), smoothstep(0.017, 0.01, abs(P.y.sub(2.735))))
-        .max(smoothstep(0.014, 0.008, abs(P.y.sub(blindEdge)))).toVar();
+      const paneGlow = vec3(1.0, 0.9, 0.72).mul(dim.mul(dim)).mul(high.mul(0.2).add(0.3));
       out.assign(mix(out, out.mul(0.8).add(paneGlow), lit));
-      out.mulAssign(sashBars.mul(lit.mul(0.45).add(0.4)).oneMinus());
-
-      // vestibule droplights
-      const vestibule = mix(vec3(0.2, 0.062, 0.026), vec3(0.34, 0.15, 0.05), step(abs(wz), 0.1)).mul(light)
-        .add(WARM.mul(lampLight).mul(smoothstep(2.5, 2.96, P.y)).mul(0.3));
-      // The oval lights: etched glass in leaded cames, an inner oval and a cross, brighter toward the top.
-      const ov = vec2(wz.div(0.215), P.y.sub(2.56).div(0.31));
-      const radius = length(ov);
-      const inner = smoothstep(0.66, 0.62, radius);
-      const frost = noise(P.zy.mul(2.7)).b.mul(0.5).add(0.75);
-      const petals = abs(sin(atan(ov.x, ov.y).mul(4))).mul(0.62);
-      const etch = smoothstep(0.05, 0.0, abs(radius.sub(petals))).mul(inner).mul(0.55);
-      const came = max(smoothstep(0.052, 0.026, abs(radius.sub(0.64))), smoothstep(0.012, 0.006, abs(wz)).mul(inner.oneMinus()))
-        .max(smoothstep(0.012, 0.006, abs(P.y.sub(2.56))).mul(inner.oneMinus()));
-      const pane = day.mul(smoothstep(-1.0, 1.0, ov.y).mul(0.34).add(0.07)).add(WARM.mul(lampLight).mul(float(0.34).sub(radius.mul(0.1))))
-        .mul(frost.mul(mix(float(0.8), float(1.12), inner))).add(day.add(WARM.mul(lampLight).mul(0.4)).mul(etch).mul(0.3));
-      const frosted = mix(pane, vec3(0.36, 0.25, 0.1).mul(day.mul(0.75).add(0.012)), came);
-      out.assign(select(kind.greaterThan(1.5), frosted, select(kind.greaterThan(0.5), vestibule.add(paneGlow.mul(lit).mul(high).mul(0.6)), out)));
 
       // reflection on top, with the slight ripple of old glass
       const wob = noise(vec2(P.z.mul(0.31).add(coachSeed), P.y.mul(0.47))).rg.sub(0.5);
@@ -761,7 +626,7 @@ export function createMaterials(ctx, tex) {
       const twins = twin(1.16).add(twin(-1.16).mul(0.26));
       const evening = smoothstep(0.4, 0.95, lamps).mul(skyOpen);
       const silk = vec3(1.0, 0.58, 0.21).mul(max(lamps, 0.15).mul(1.5).add(0.2));
-      const twinAlpha = clamp(twins.mul(lamps.mul(0.007).add(0.006)), 0, 0.2);  // all but gone by day
+      const twinAlpha = twins.mul(0);   // (no table lamps in the chair car)
       // after dark the whole lit saloon stands faintly in the pane, not just the brightest things in it
       const roomAlpha = evening.mul(0.062);
       const blueAlpha = evening.mul(0.2);
@@ -791,7 +656,7 @@ export function createMaterials(ctx, tex) {
   const indirect = () => {
     const sunSide = sunSky().mul(bake.y).mul(2.1);
     const lee = awaySky().mul(bake.w).mul(2.1);
-    const lamp = WARM.mul(bake.z).mul(lampSpread).mul(0.5).mul(afterDark().mul(-0.79).add(1));
+    const lamp = LED.mul(bake.z).mul(lampSpread).mul(0.5).mul(afterDark().mul(-0.79).add(1));
     const bounce = sunPower().mul(vec3(1.0, 0.62, 0.46)).mul(0.021);
     const fill = sunSky().add(awaySky()).mul(0.045).mul(skyOpen).add(vec3(0.012, 0.008, 0.006).mul(afterDark().mul(-0.55).add(1)));
     // after dark the evening sky adds little to a lamp-lit room, or it would drown the pools under the lamps
@@ -799,26 +664,16 @@ export function createMaterials(ctx, tex) {
       .add(lamp.mul(bake.x.mul(0.5).add(0.5)));
   };
 
-  /** The warm pool under a table lamp: short range, thrown mostly downward by the shade. */
+  /** After dark: the two LED light lines along the ceiling, thrown down over the seats. */
   const lampPool = (P, n) => {
-    const bayZ = clamp(floor(P.z.div(2.1).add(0.5)), -3, 3).mul(2.1);
     const one = (x) => {
-      const w = vec3(x, 2.305, bayZ).sub(P);
+      const w = vec3(x, 3.62, P.z).sub(P);
       const d2 = dot(w, w);
       const l = w.div(d2.add(1e-4).sqrt());
-      const turned = clamp(dot(n, l).mul(0.65).add(0.35), 0, 1);
-      // the open foot of the shade cuts the light off about sixty degrees from straight down: on the cloth
-      // that is a round pool with a soft edge
-      const cone = smoothstep(0.38, 0.62, l.y).mul(0.93).add(0.07);
-      // the thrown pool under the shade, and the softer glow that comes through the silk to the chairs
-      return turned.mul(cone).mul(2.6).div(d2.mul(10).add(0.16)).add(turned.mul(turned).mul(0.085).div(d2.mul(3.4).add(0.35)));
+      const turned = clamp(dot(n, l).mul(0.6).add(0.4), 0, 1);
+      return turned.mul(0.55).div(d2.mul(1.2).add(0.35));
     };
-    // the candle lamps on the pillars, between the windows
-    const pillarZ = clamp(floor(P.z.sub(1.05).div(2.1).add(0.5)), -3, 2).mul(2.1).add(1.05);
-    const s = vec3(select(P.x.greaterThanEqual(0), float(1.2), float(-1.2)), 2.99, pillarZ).sub(P);
-    const sd2 = dot(s, s);
-    const sconce = clamp(dot(n, s.div(sd2.add(1e-4).sqrt())).mul(0.5).add(0.5), 0, 1).div(sd2.mul(16).add(0.35)).mul(0.5);
-    return one(1.16).add(one(-1.16)).add(sconce);
+    return one(0.62).add(one(-0.62));
   };
 
   const threads = noise(vec2(positionGeometry.x.add(positionGeometry.z).mul(11), positionGeometry.y.add(positionGeometry.z.mul(0.45)).mul(11))).b;
@@ -880,13 +735,13 @@ export function createMaterials(ctx, tex) {
       }
       // Sunlit velvet and carpet throw a rosy light back up on to the ceiling and every underside.
       const under = max(n.y.negate(), 0).mul(smoothstep(-1.31, 1.31, P.x).mul(0.55).add(0.45));
-      out.addAssign(albedo.mul(sunPower()).mul(vec3(1.0, 0.5, 0.38)).mul(under).mul(0.034));
+      out.addAssign(albedo.mul(sunPower()).mul(vec3(0.9, 0.8, 0.72)).mul(under).mul(0.026));
       // the lamp pools cost nothing by day
       const night = afterDark().toVar();
       If(night.greaterThan(0.001), () => {
         const pool = lampPool(P, n).mul(night).toVar();
-        out.addAssign(albedo.mul(WARM).mul(pool).mul(metal ? 0.22 : 1.05 * lampGain).mul(bake.x.mul(0.7).add(0.3)));
-        if (sheen) out.addAssign(sheen.mul(WARM).mul(pool).mul(pow(float(1).sub(nv), 2)).mul(0.5));
+        out.addAssign(albedo.mul(LED).mul(pool).mul(metal ? 0.22 : 1.05 * lampGain).mul(bake.x.mul(0.7).add(0.3)));
+        if (sheen) out.addAssign(sheen.mul(LED).mul(pool).mul(pow(float(1).sub(nv), 2)).mul(0.5));
       });
       if (extra) out.addAssign(extra);
       return out;

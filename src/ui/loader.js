@@ -5,12 +5,12 @@
 
 // [words on screen, milliseconds measured on an RTX 4060]. Each stage's share of the line follows these.
 const STAGES = {
-  boiler: ['Lighting the boiler', 600],
+  boiler: ['Powering up the inverters', 600],
   survey: ['Surveying the line', 100],
   structures: ['Raising the viaduct', 310],
-  train: ['Coupling the carriages', 1820],
+  train: ['Coupling the Vande Bharat', 1820],
   vegetation: ['Sowing the wheat', 1360],
-  effects: ['Raising steam', 300],
+  effects: ['Raising the pantographs', 300],
   world: ['Laying the track', 1300],
   shaders: ['Painting the golden hour', 1200],
   frames: ['Waiting for the signal', 2500],

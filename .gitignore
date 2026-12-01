@@ -7,3 +7,5 @@ refs/
 
 *.mp4
 stills/
+film/
+__pycache__/

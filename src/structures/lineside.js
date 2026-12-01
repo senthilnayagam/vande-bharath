@@ -1,5 +1,6 @@
-// Everything beside the line in open country: telegraph poles carrying sagging wires, post-and-rail
-// fences, quarter-mile posts, outlying farms, round bales in the stubble and dry-stone walls.
+// Everything beside the line in open country: the overhead line (masts, cantilevers, catenary and contact
+// wire, hangers in the tunnels), telegraph poles carrying sagging wires, post-and-rail fences, quarter-mile
+// posts, outlying farms, round bales in the stubble and dry-stone walls.
 // Each chunk plans its own items once; a few instanced meshes are then re-packed with whatever lies
 // within reach of the camera (the near ones casting shadows).
 import * as THREE from 'three/webgpu';
@@ -12,7 +13,7 @@ import { instancedPrefab, fillInstances } from './instances.js';
 import { hashFloat } from '../core/rng.js';
 import { terrainSampler } from '../vegetation/ground.js';
 import { CHUNK_LEN, OPENING_STRETCH } from '../world/config.js';
-import { MILE_QUARTER, POLE_SPACING } from '../world/config.js';
+import { MILE_QUARTER, POLE_SPACING, OHE } from '../world/config.js';
 
 const POLE_D = 6.75;
 const FENCE_SPACING = 2.7;
@@ -39,6 +40,54 @@ function poleGeometry() {
   }
   paint(w, KIND.IRON, 0x33312c);
   w.cylinder(0, 0, 0, 0.115, 0.04, 0.09, 7);
+  return w.geometry();
+}
+
+// ---- overhead line equipment (25 kV) for the Vande Bharat: masts with cantilevers beside the line, and
+// drop hangers from the crown in tunnels. Built about the track centre at rail height, mast on the -x side.
+function ohCantilever(w) {
+  const { mastD: m, contact: c, messenger: g } = OHE;
+  paint(w, KIND.IRON, 0x6f7377);
+  // the upper tube carries the catenary, the lower one the contact wire's registration arm
+  w.beam([-m + 0.08, g + 0.2, 0], [0.12, g - 0.02, 0], 0.055);
+  w.beam([-m + 0.08, c + 0.3, 0], [0.25, c + 0.12, 0], 0.05);
+  w.beam([-m + 0.6, c + 0.27, 0], [-m + 1.9, g + 0.12, 0], 0.035);
+  w.beam([0.2, c + 0.13, 0], [0.02, c + 0.01, 0], 0.025);
+  w.cube(0, g + 0.0, 0, 0.09, 0.05, 0.12);
+  // porcelain insulators by the mast
+  paint(w, KIND.PAINT, 0x6b3a22);
+  for (const y of [g + 0.19, c + 0.29]) {
+    for (let k = 0; k < 4; k++) w.cylinder(-m + 0.32 + k * 0.09, y - 0.06 + (y === g + 0.19 ? -0.01 * k : -0.006 * k), 0, 0.075, 0.075, 0.03, 10);
+  }
+  // the dropper at the support
+  paint(w, KIND.IRON, 0x3a3632);
+  w.beam([0, c, 0], [0, g, 0], 0.012);
+}
+function ohMastGeometry() {
+  const w = builtWriter();
+  const m = OHE.mastD;
+  paint(w, KIND.PAINT, 0x8e8a82);
+  w.cube(-m, -0.75, 0, 0.62, 0.36, 0.62);
+  paint(w, KIND.IRON, 0x767a7e);
+  // a broad-flange steel column: two flanges and a web
+  for (const dz of [-0.11, 0.11]) w.cube(-m, 3.25, dz, 0.24, 7.9, 0.02);
+  w.cube(-m, 3.25, 0, 0.02, 7.9, 0.22);
+  w.cube(-m, 7.22, 0, 0.3, 0.04, 0.3);
+  ohCantilever(w);
+  return w.geometry();
+}
+function ohHangerGeometry() {
+  const w = builtWriter();
+  const { contact: c, messenger: g } = OHE;
+  paint(w, KIND.IRON, 0x5d6064);
+  w.cube(0, 7.92, 0, 0.9, 0.06, 0.25);
+  w.beam([0, 7.9, 0], [0, g + 0.05, 0], 0.05);
+  paint(w, KIND.PAINT, 0x6b3a22);
+  for (let k = 0; k < 4; k++) w.cylinder(0, g + 0.35 + k * 0.09, 0, 0.075, 0.075, 0.03, 10);
+  paint(w, KIND.IRON, 0x5d6064);
+  w.beam([0, g + 0.05, 0], [0, c + 0.25, 0], 0.035);
+  w.beam([0, c + 0.25, 0], [0.18, c + 0.02, 0], 0.025);
+  w.cube(0, g, 0, 0.09, 0.05, 0.12);
   return w.geometry();
 }
 
@@ -340,6 +389,8 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
     ring('ballast-grit', 'toe', gritGeometry(), null, { capNear: 0, capFar: 220, near: 0, far: 30, cast: false, material: grit }),
     ring('drystone', 'walls', wallGeometry(), wallFarGeometry(), { capNear: 230, capFar: 1300, near: 150, far: 1100 }),
     ...housePrefabs.map((g, v) => ring(`farm-${v}`, `farm${v}`, g, null, { capNear: 6, capFar: 24, near: 330, far: 2300 })),
+    ring('ohe-masts', 'ohMasts', ohMastGeometry(), null, { capNear: 18, capFar: 70, near: 220, far: 1800 }),
+    ring('ohe-hangers', 'ohHangers', ohHangerGeometry(), null, { capNear: 0, capFar: 40, near: 0, far: 900, cast: false }),
   ];
 
   // ---- wires: a strip template instanced once per span ----
@@ -364,6 +415,23 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
   wires.matrixAutoUpdate = false;
   wires.visible = false;
   scene.add(wires);
+
+  // the overhead line's wires: the same strip, a second instance pool
+  const OH_CAP = 1600;
+  const ohGeometry = new THREE.InstancedBufferGeometry();
+  ohGeometry.setAttribute('position', wireGeometry.getAttribute('position'));
+  ohGeometry.setIndex(wireGeometry.getIndex());
+  const ohA = new THREE.InstancedBufferAttribute(new Float32Array(OH_CAP * 4), 4);
+  const ohB = new THREE.InstancedBufferAttribute(new Float32Array(OH_CAP * 4), 4);
+  ohGeometry.setAttribute('iA', ohA);
+  ohGeometry.setAttribute('iB', ohB);
+  ohGeometry.instanceCount = 0;
+  const ohWires = new THREE.Mesh(ohGeometry, materials.wire);
+  ohWires.name = 'overhead-line';
+  ohWires.frustumCulled = false;
+  ohWires.matrixAutoUpdate = false;
+  ohWires.visible = false;
+  scene.add(ohWires);
 
   // ---------------------------------------------------------------- planning
   const poleCache = new Map();
@@ -406,6 +474,37 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
     }
     poleCache.set(k, p);
     if (poleCache.size > 900) poleCache.delete(poleCache.keys().next().value);
+    return p;
+  }
+
+  /** The k-th overhead-line support: a mast, a tunnel hanger, or null where none can stand. */
+  const supportCache = new Map();
+  function support(k) {
+    let p = supportCache.get(k);
+    if (p !== undefined) return p;
+    const z = k * OHE.spacing;
+    const state = terrain.lineStateAt(z);
+    let type = 'mast';
+    if (state.tunnel) type = Math.min(z - state.span[0], state.span[1] - z) > 3 ? 'hanger' : null;
+    else {
+      // keep clear of the portal facades
+      const near = (dz) => terrain.lineStateAt(z + dz).tunnel;
+      if (near(9) || near(-9)) type = null;
+    }
+    if (type === null) p = null;
+    else {
+      const f = helpers.lineAt(z, {});
+      // at a station whose platform is on the mast side, the masts move across the line
+      const plan = townAt(z, 140);
+      const side = plan && plan.side < 0 ? 1 : -1;
+      const mx = f.x - side * f.sx * -OHE.mastD, mz = z - side * f.sz * -OHE.mastD;
+      p = {
+        type, x: f.x, y: f.y, z, heading: f.heading, yaw: f.heading + (side > 0 ? Math.PI : 0),
+        horizon: helpers.horizonTan(mx, f.y + 5, mz), d0: hashFloat(k, 351),
+      };
+    }
+    supportCache.set(k, p);
+    if (supportCache.size > 900) supportCache.delete(supportCache.keys().next().value);
     return p;
   }
 
@@ -513,6 +612,29 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
         const at = (o) => [o.x + o.sx * across - Math.sin(o.heading) * -0.1, o.y + below + 0.02, o.z + o.sz * across + Math.cos(o.heading) * 0.1];
         items.wires.push({ a: at(p), b: at(q), sag: 0.72 + hashFloat(k, 310 + i) * 0.34 });
       });
+    }
+    yield;
+
+    // the overhead line: supports in this chunk and the wires to the next one
+    for (let k = Math.ceil(z0 / OHE.spacing); k * OHE.spacing < z1; k++) {
+      const p = support(k);
+      if (!p) continue;
+      items[p.type === 'hanger' ? 'ohHangers' : 'ohMasts'].push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, d0: p.d0, d1: p.horizon });
+      let q = null;
+      for (let j = 1; j <= 3 && !q; j++) q = support(k + j);
+      if (!q) continue;
+      const contactA = [p.x, p.y + OHE.contact, p.z], contactB = [q.x, q.y + OHE.contact, q.z];
+      const catA = [p.x, p.y + OHE.messenger, p.z], catB = [q.x, q.y + OHE.messenger, q.z];
+      items.oh.push({ a: contactA, b: contactB, sag: 0.0, w: 0.014 });
+      items.oh.push({ a: catA, b: catB, sag: OHE.sag, w: 0.012 });
+      const lerp3 = (u, v, t) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t];
+      const drops = Math.max(3, Math.round((q.z - p.z) / 9));
+      for (let i = 1; i < drops; i++) {
+        const t = i / drops;
+        const low = lerp3(contactA, contactB, t), high = lerp3(catA, catB, t);
+        high[1] -= OHE.sag * 4 * t * (1 - t);
+        items.oh.push({ a: low, b: high, sag: 0, w: 0.006 });
+      }
     }
     yield;
 
@@ -741,7 +863,7 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
   let anchorZ = 0;
   let wireAnchor = 0;
 
-  const KEYS = ['poles', 'posts', 'rails', 'miles', 'bales', 'oldBales', 'toe', 'walls', 'farm0', 'farm1', 'farm2', 'farm3', 'farm4', 'farm5', 'wires'];
+  const KEYS = ['poles', 'posts', 'rails', 'miles', 'bales', 'oldBales', 'toe', 'walls', 'farm0', 'farm1', 'farm2', 'farm3', 'farm4', 'farm5', 'wires', 'ohMasts', 'ohHangers', 'oh'];
 
   // Re-packing happens every few seconds for the whole ride, so it works in reused scratch lists: no
   // garbage, no collector pauses.
@@ -813,6 +935,29 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
     origin.anchor(wires, wireAnchor);
   }
 
+  function packOverhead(camera) {
+    found.length = 0;
+    for (const record of chunks.values()) {
+      for (const span of record.items.oh) {
+        const dx = span.a[0] - camera.x, dz = span.a[2] - camera.z;
+        const dist = dx * dx + dz * dz;
+        if (dist < 900 * 900) { span.dist = dist; found.push(span); }
+      }
+    }
+    found.sort(byDistance);
+    const n = Math.min(found.length, OH_CAP);
+    const A = ohA.array, B = ohB.array;
+    for (let i = 0; i < n; i++) {
+      const span = found[i], o = i * 4;
+      A[o] = span.a[0]; A[o + 1] = span.a[1]; A[o + 2] = span.a[2] - anchorZ; A[o + 3] = span.sag;
+      B[o] = span.b[0]; B[o + 1] = span.b[1]; B[o + 2] = span.b[2] - anchorZ; B[o + 3] = span.w;
+    }
+    ohA.needsUpdate = ohB.needsUpdate = true;
+    ohGeometry.instanceCount = n;
+    ohWires.visible = n > 0;
+    origin.anchor(ohWires, anchorZ);
+  }
+
   let dirty = true;
 
   return {
@@ -859,7 +1004,7 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
       // one pool per frame keeps the cost of re-packing invisible
       let budget = urgent ? rings.length + 1 : 1;
       while (budget-- > 0 && pending <= rings.length) {
-        if (pending === rings.length) packWires(lastPack);
+        if (pending === rings.length) { packWires(lastPack); packOverhead(lastPack); }
         else packRing(rings[pending], lastPack);
         pending++;
       }
@@ -874,6 +1019,8 @@ export function createLineside({ ctx, helpers, materials }, housePrefabs) {
       }
       if (on) { wires.userData.warm = wireGeometry.instanceCount; wireGeometry.instanceCount = Math.max(1, wireGeometry.instanceCount); }
       else wireGeometry.instanceCount = wires.userData.warm ?? 0;
+      if (on) { ohWires.userData.warm = ohGeometry.instanceCount; ohGeometry.instanceCount = Math.max(1, ohGeometry.instanceCount); }
+      else ohGeometry.instanceCount = ohWires.userData.warm ?? 0;
     },
   };
 }

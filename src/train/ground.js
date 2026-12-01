@@ -9,9 +9,7 @@ import {
   attribute, texture, vec2, vec3, vec4, float, abs, mix, smoothstep, clamp, exp, length, positionWorld,
   cameraPosition,
 } from 'three/tsl';
-import { TENDER_AXLES } from './tender.js';
-import { DRIVERS } from './loco.js';
-import { DRIVER_RADIUS, BOGIE_WHEEL_RADIUS, TENDER_WHEEL_RADIUS, COACH_WHEEL_RADIUS } from './consist.js';
+import { COACH_WHEEL_RADIUS } from './consist.js';
 import { RAIL_CENTRE } from '../world/config.js';
 
 // The ribbon's cross-section, [metres off the centre line, height from the rail head]. Over the sleepers
@@ -39,16 +37,8 @@ function bakeProfile(consist) {
   // axles as [metres behind the front buffer, wheel radius]
   const axles = [];
   for (const v of consist.vehicles) {
-    const middle = v.front + v.length / 2;
-    if (v.type === 'loco') {
-      for (const z of DRIVERS) axles.push([middle - z, DRIVER_RADIUS]);
-      for (const z of [4.92, 2.88]) axles.push([middle - z, BOGIE_WHEEL_RADIUS]);
-    } else if (v.type === 'tender') {
-      for (const z of TENDER_AXLES) axles.push([middle - z, TENDER_WHEEL_RADIUS]);
-    } else {
-      for (const pivot of [v.pivotFront, v.pivotRear]) {
-        for (const dz of [1.2, -1.2]) axles.push([v.front + pivot - dz, COACH_WHEEL_RADIUS]);
-      }
+    for (const pivot of [v.pivotFront, v.pivotRear]) {
+      for (const dz of [1.2, -1.2]) axles.push([v.front + pivot - dz, COACH_WHEEL_RADIUS]);
     }
   }
   for (let i = 0; i < TEXELS; i++) {
@@ -58,9 +48,7 @@ function bakeProfile(consist) {
       // the engine's frames and the bogies sit lowest; the middle of a coach is slung high and lets light in
       const whole = cover(u, v.front + 0.25, v.front + v.length - 0.25, 0.75);
       let low = 0;
-      if (v.type === 'loco') low = cover(u, v.front + 0.9, v.front + v.length - 0.9, 0.9);
-      else if (v.type === 'tender') low = cover(u, v.front + 0.6, v.front + v.length - 0.6, 0.7);
-      else for (const pivot of [v.pivotFront, v.pivotRear]) low = Math.max(low, cover(u, v.front + pivot - 2.2, v.front + pivot + 2.2, 0.9));
+      for (const pivot of [v.pivotFront, v.pivotRear]) low = Math.max(low, cover(u, v.front + pivot - 2.2, v.front + pivot + 2.2, 0.9));
       body = Math.max(body, whole * (0.74 + 0.26 * low));
     }
     // the couplings between vehicles are still well covered overhead
